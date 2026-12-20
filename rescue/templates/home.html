@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block type %}home{% endblock %}
+{% block content %}
+<main class="launcher">
+  <section><div class="kicker">CUSTOMER CHAT</div><h1>Try a delivery case</h1>
+  <p>Choose a sample shipment to open its chat. Each conversation keeps its history.</p></section>
+  <section class="panel choices">
+    {% for e in events %}
+    <button data-demo="{{ e.awb }}">
+      <span class="avatar">{{ icon(["chat","pin","box","money","clock"][loop.index0]) }}</span>
+      <span><strong>{{ reasons[e.reason] }}</strong><small>{{ e.awb }} · {{ {'en':'English','hi':'Hindi','hinglish':'Hinglish','ta':'Tamil'}[e.preferred] }}</small></span>
+      {{ icon('arrow') }}
+    </button>
+    {% endfor %}
+  </section>
+  <small>Fictional shipments only. Please leave out real contact and payment details.</small>
+</main>
+{% endblock %}

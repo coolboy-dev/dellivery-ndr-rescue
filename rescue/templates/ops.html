@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}Operations · Dellivery{% endblock %}
+{% block type %}operations{% endblock %}
+{% block content %}
+{% macro badge(c) %}<span class="tag {{ c.queue }}">{{ labels[c.status] }}</span>{% endmacro %}
+{% set params = {'queue':queue,'reason':reason,'q':q}|urlencode %}
+<main class="console {% if selected %}selected{% endif %}" data-poll>
+  <div class="title"><h1>Delivery exceptions</h1><span class="live"><i></i> Live · IST</span></div>
+  <section class="metrics panel" data-live="metrics">
+    {% for name, number, symbol, note in [
+      ('Contacted', metrics.contacted, 'chat', 'Unique shipments'),
+      ('Resolved', metrics.resolved, 'check', 'Verified by TMS'),
+      ('Booked rescue', metrics.rate, 'box', (metrics.booked|string) ~ ' booked / ' ~ (metrics.contacted|string) ~ ' contacted'),
+      ('Median resolution', metrics.median, 'clock', 'First contact to verified change')] %}
+    <div><span>{{ icon(symbol) }} {{ name }}</span><strong>{{ number }}</strong><small>{{ note }}</small></div>
+    {% endfor %}
+  </section>
+  <p class="scope">All shipments · Booked rescues count verified re-attempts. Delivery scans are unavailable.</p>
+  <section class="workspace">
+    <aside class="panel queue">
+      <form class="search" action="/ops">
+        <input type="search" name="q" value="{{ q }}" placeholder="Search AWB" aria-label="Search AWB" maxlength="64">
+        <select name="reason" aria-label="Failure reason">
+          <option value="">All reasons</option>
+          {% for code, label in reasons.items() %}<option value="{{ code }}" {% if reason==code %}selected{% endif %}>{{ label }}</option>{% endfor %}
+        </select>
+        <input type="hidden" name="queue" value="{{ queue }}"><button>Apply</button>
+      </form>
+      <nav class="filters">{% for code,label in [('all','All'),('desk','Needs desk'),('active','Active'),('resolved','Resolved'),('closed','Closed')] %}
+        <a href="/ops?{{ {'queue':code,'q':q,'reason':reason}|urlencode }}" {% if queue==code %}aria-current="page"{% endif %}>{{ label }}</a>
+      {% endfor %}</nav>
+      <div data-live="cases" class="cases">
+      {% for c in cases %}
+        <a class="item {% if active and active.id==c.id %}current{% endif %}" href="/ops?{{ params }}&amp;case={{ c.id }}">
+          <span><strong>{{ c.awb }}</strong><time>{{ c.updated|ist }}</time></span>
+          <span>{{ reasons[c.reason] }}</span>
+          <span>{{ badge(c) }}<small>{{ c.language|upper }}</small></span>
+        </a>
+      {% else %}<p class="empty">No cases match this view.</p>{% endfor %}
+      </div>
+    </aside>
+    <article class="panel detail" data-live="case">
+      <a class="back-mobile" href="/ops?{{ params }}">{{ icon('back') }} Cases</a>
+      {% if active %}
+      {% set path = '/ops/' ~ active.id ~ '/' %}
+      <div class="detail-top">
+        <div><h2>{{ active.awb }} {{ badge(active) }}</h2><small>{{ reasons[active.reason] }} · {{ active.language|upper }}</small></div>
+        <div class="actions">
+        {% if active.phase=='review' %}<button data-action="{{ path }}check">Recheck TMS</button>{% endif %}
+        {% if not active.stopped and active.phase not in ('closed','booked','resolved') %}
+          <button class="primary" data-action="{{ path }}{{ 'release' if active.owned else 'take' }}">{{ icon('person') }} {{ 'Resume bot' if active.owned else 'Take over' }}</button>
+        {% endif %}
+        </div>
+      </div>
+      <div class="history" role="log">
+      {% for r in rows %}
+        <div class="entry {{ r.actor }}">
+          <span class="dot">{{ icon({'bot':'box','customer':'person','operator':'desk','system':'clock','tms':'check'}[r.actor]) }}</span>
+          <div><strong>{{ {'bot':'Assistant','customer':'Customer','operator':'Operator','system':'System','tms':'TMS'}[r.actor] }}</strong>
+          <time>{{ r.occurred_at|ist }}</time><p>{{ reasons.get(r.detail, r.detail) }}</p></div>
+        </div>
+      {% endfor %}
+      </div>
+      {% if active.owned and not active.stopped %}
+        <form class="composer" data-send="{{ path }}message"><input name="text" aria-label="Operator message" autocomplete="off" placeholder="Reply as delivery desk" maxlength="2000" required><button class="send" aria-label="Send">{{ icon('send') }}</button></form>
+      {% else %}<div class="footer">{{ rows|length }} events · {{ 'Contact stopped' if active.stopped else 'Full shipment history' }}</div>{% endif %}
+      {% else %}<p class="empty">Select a case to view its history.</p>{% endif %}
+    </article>
+  </section>
+</main>
+{% endblock %}

@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Delivery chat · Dellivery{% endblock %}
+{% block type %}customer{% endblock %}
+{% block nav %}{% endblock %}
+{% block content %}
+<main class="phone" data-poll>
+  <header class="chat-head">
+    {% if demo %}<a class="back" href="/" aria-label="All cases">{{ icon("back") }}</a>{% endif %}
+    <div class="avatar">{{ icon('box') }}</div>
+    <div><strong>Dellivery</strong><small>Delivery support · {{ case.awb }}</small></div>
+    <span>Demo</span>
+  </header>
+  <section class="scroll" data-live="thread" role="log" aria-label="Chat messages">
+    <div class="day">Local simulation · IST</div>
+    {% for r in rows %}
+      <div class="bubble {{ r.actor }}">
+        {% if r.actor=='operator' %}<b>Delivery desk</b>{% endif %}
+        {{ r.detail }} <time>{{ r.occurred_at|ist }}{% if r.actor=='customer' %} {{ icon('check') }}{% endif %}</time>
+      </div>
+    {% endfor %}
+    {% if case.stopped %}<div class="day">Messages stopped</div>
+    {% elif case.owned %}<div class="day">Delivery desk joined</div>
+    {% elif case.phase=='handoff' %}<div class="day">Waiting for the delivery desk</div>
+    {% elif case.phase in ['closed','booked','resolved'] %}<div class="day">{{ labels[case.phase] }}</div>{% endif %}
+  </section>
+  <div data-live="chat-controls">
+    {% if not case.stopped %}
+    <form class="composer" data-send="{{ request.url.path }}">
+      <input aria-label="Your message" name="text" autocomplete="off" maxlength="2000" placeholder="Message" required>
+      <button class="send" aria-label="Send">{{ icon('send') }}</button>
+    </form>
+    {% endif %}
+  </div>
+</main>
+{% endblock %}

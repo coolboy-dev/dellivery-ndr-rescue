@@ -9,11 +9,18 @@ from .tms import Booking, Event, RemoteError
 class LocalFake:
     tenants = {"local-alpha": "alpha", "local-beta": "beta"}
 
-    def __init__(self):
+    def __init__(self, demo=False):
         self.events = {
             tenant: [Event("LOCAL-NDR-1", "LOCAL-001", "CUSTOMER_NOT_REACHABLE")]
             for tenant in self.tenants.values()
         }
+        if demo:
+            self.events["alpha"].extend([
+                Event("LOCAL-NDR-2", "LOCAL-002", "ADDRESS_ISSUE", "hi"),
+                Event("LOCAL-NDR-3", "LOCAL-003", "CUSTOMER_REFUSED", "hinglish"),
+                Event("LOCAL-NDR-4", "LOCAL-004", "COD_NOT_READY", "ta"),
+                Event("LOCAL-NDR-5", "LOCAL-005", "FUTURE_DELIVERY_REQUESTED"),
+            ])
         self.opted_out = set()
         self.bookings = {}
         self.actions = {}

@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field, SecretStr
 from .fake import LocalFake
 from .service import Rescue
 from .tms import Unavailable
+from .web import mount
 
 
 class Start(BaseModel):
@@ -58,7 +59,18 @@ def create_app(service: Rescue | None = None):
             worker.join()
 
     enabled = os.getenv("EVAL_ENABLED", "").lower() == "true"
-    app = FastAPI(lifespan=lifespan if enabled else None)
+    demo = os.getenv("DEMO_ENABLED", "").lower() == "true"
+    active = enabled or demo or bool(os.getenv("OPS_TENANT"))
+    app = FastAPI(lifespan=lifespan if active else None, docs_url=None, redoc_url=None)
+
+    @app.middleware("http")
+    async def protect(request, call_next):
+        response = await call_next(request)
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
+        return response
 
     @app.exception_handler(Unavailable)
     async def unavailable(request, exc):
@@ -69,12 +81,15 @@ def create_app(service: Rescue | None = None):
         # FastAPI's default validation errors can echo an entire input object.
         return JSONResponse({"detail": "Invalid request"}, status_code=422)
 
-    if not enabled:
+    if not active:
         return app
     if service is None:
         if os.getenv("TMS_MODE") != "local-fake":
             raise RuntimeError("Only the explicit local-fake TMS is available.")
-        service = Rescue(os.environ["DATABASE_URL"], LocalFake())
+        service = Rescue(os.environ["DATABASE_URL"], LocalFake(demo=demo))
+    mount(app, service, demo)
+    if not enabled:
+        return app
 
     @app.post("/api/eval/conversations")
     def start(body: Start):

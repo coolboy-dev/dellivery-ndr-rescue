@@ -36,7 +36,7 @@ def run_jobs(service, tenant, stop):
             service.recover_one()
             service.remind_one()
             if tenant:
-                service.feed.page(tenant)
+                service.poll_once(tenant)
         except Unavailable:
             continue  # A failed page retains its checkpoint.
         except psycopg.Error:

@@ -37,7 +37,25 @@ class Rescue:
         tenant = self.tms.identify(key)
         if not tenant:
             return None
-        event = self.feed.find(tenant, awb)
+        return self.open_event(tenant, awb, self.feed.find(tenant, awb))
+
+    def poll_once(self, tenant):
+        # Also drain indexed events after a crash between ingestion and outreach.
+        self.feed.page(tenant)
+        with self.connect() as db:
+            pending = db.execute(
+                """SELECT e.* FROM ndr_events e
+                   LEFT JOIN conversations c USING (tenant, ndr_id)
+                   LEFT JOIN suppressions s ON s.tenant=e.tenant
+                       AND s.contact_ref=coalesce(e.contact_ref,e.awb)
+                   WHERE e.tenant=%s AND c.id IS NULL AND s.action_id IS NULL
+                       AND e.reason=ANY(%s) ORDER BY e.ndr_id LIMIT 50""",
+                (tenant, sorted(REASONS)),
+            ).fetchall()
+        for event in pending:
+            self.open_event(tenant, event["awb"], event, background=True)
+
+    def open_event(self, tenant, awb, event, *, background=False):
         if not event or event["reason"] not in REASONS:
             return None
         ndr = event["ndr_id"]
@@ -50,16 +68,21 @@ class Rescue:
                 return None
             cid = uuid4()
             created = db.execute(
-                """INSERT INTO conversations (id,tenant,ndr_id,awb,phase,reason,language,contact_ref,remind_at)
-                   VALUES (%s,%s,%s,%s,'collect',%s,%s,%s,now()+interval '1 hour')
+                """INSERT INTO conversations (id,tenant,ndr_id,awb,phase,reason,language,contact_ref,remind_at,unread_opening)
+                   VALUES (%s,%s,%s,%s,'collect',%s,%s,%s,now()+interval '1 hour',%s)
                    ON CONFLICT (tenant, ndr_id) DO NOTHING""",
-                (cid, tenant, ndr, awb, event["reason"], lang, contact),
+                (cid, tenant, ndr, awb, event["reason"], lang, contact, background),
             )
             if not created.rowcount:
                 prior = db.execute(
-                    "SELECT id FROM conversations WHERE tenant=%s AND ndr_id=%s",
+                    """SELECT id,unread_opening FROM conversations
+                       WHERE tenant=%s AND ndr_id=%s FOR UPDATE""",
                     (tenant, ndr),
                 ).fetchone()
+                if prior["unread_opening"] and not background:
+                    db.execute("UPDATE conversations SET unread_opening=false WHERE id=%s",
+                               (prior["id"],))
+                    return prior["id"], [opening(event["reason"], lang)]
                 return prior["id"], []
             record(db, cid, "tms", event["reason"])
             return cid, reply(db, cid, opening(event["reason"], lang)).messages
@@ -81,7 +104,7 @@ class Rescue:
                 db.commit()  # Local silence does not depend on upstream availability.
                 return sync_stop(self, case, action) if action else Turn([])
 
-            db.execute("UPDATE conversations SET remind_at=NULL WHERE id=%s", (cid,))
+            db.execute("UPDATE conversations SET remind_at=NULL, unread_opening=false WHERE id=%s", (cid,))
             record(db, cid, "customer", safe_text(text, case))
             phase = case["phase"]
             if case["owned"] or phase in {"closed", "handoff", "booked", "resolved"}:

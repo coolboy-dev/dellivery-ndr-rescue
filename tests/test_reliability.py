@@ -201,3 +201,14 @@ def test_write_throttled_goes_to_review_without_replay(service):
     service.tms.read_booking.assert_not_called()
     with service.connect() as db:
         assert db.execute("SELECT phase FROM conversations").fetchone()["phase"] == "review"
+
+
+def test_poll_opens_once_and_first_evaluator_retrieves_greeting(client, service):
+    service.poll_once("alpha")
+    service.poll_once("alpha")
+    opening = open_case(client).json()
+    assert "couldn't reach" in opening["messages"][0]["text"]
+    assert open_case(client).json()["messages"] == []
+    with service.connect() as db:
+        assert db.execute("SELECT count(*) FROM timeline WHERE actor='bot'").fetchone()["count"] == 1
+        assert db.execute("SELECT count(*) FROM conversations").fetchone()["count"] == 1

@@ -90,7 +90,7 @@ def operate(service, tenant, cid, action, text):
         if case["stopped"] or case["phase"] in {"closed", "resolved", "booked"}:
             raise HTTPException(409, "Contact is closed")
         if action == "take" and not case["owned"]:
-            db.execute("UPDATE conversations SET owned=true, remind_at=NULL WHERE id=%s", (cid,))
+            db.execute("UPDATE conversations SET owned=true, remind_at=NULL, unread_opening=false WHERE id=%s", (cid,))
             record(db, cid, "operator", "Desk took over")
         elif action == "release" and case["owned"]:
             # Never accept a stale YES after an agent changed the discussion.

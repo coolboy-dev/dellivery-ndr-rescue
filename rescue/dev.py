@@ -5,7 +5,6 @@ import tempfile
 
 import pgserver
 import uvicorn
-from pydantic import SecretStr
 
 from .api import create_app
 from .fake import LocalFake
@@ -25,8 +24,7 @@ def demo():
     try:
         migrate(server.get_uri())
         service = Rescue(server.get_uri(), LocalFake(demo=True))
-        for event in reversed(service.tms.events["alpha"]):
-            service.start(event.awb, SecretStr("local-alpha"))
+        service.poll_once("alpha")
         uvicorn.run(create_app(service), host="127.0.0.1", port=3000, access_log=False)
     finally:
         server.cleanup()

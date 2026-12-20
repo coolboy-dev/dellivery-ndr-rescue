@@ -1,0 +1,39 @@
+from datetime import date
+from pathlib import Path
+
+import pgserver
+import psycopg
+import pytest
+from fastapi.testclient import TestClient
+
+from rescue.api import create_app
+from rescue.fake import LocalFake
+from rescue.service import Rescue
+
+
+@pytest.fixture(scope="session")
+def database(tmp_path_factory):
+    server = pgserver.get_server(tmp_path_factory.mktemp("db"), cleanup_mode="delete")
+    try:
+        with psycopg.connect(server.get_uri()) as db:
+            for migration in sorted(Path("migrations").glob("*.sql")):
+                db.execute(migration.read_text())
+        yield server.get_uri()
+    finally:
+        server.cleanup()
+
+
+@pytest.fixture
+def service(database):
+    service = Rescue(database, LocalFake(), clock=lambda: date(2026, 12, 21))
+    with service.connect() as db:
+        db.execute("TRUNCATE timeline, conversations, ndr_events, feed_progress, tms_budget")
+    return service
+
+
+@pytest.fixture
+def client(service, monkeypatch):
+    monkeypatch.delenv("POLL_LOCAL_TENANT", raising=False)
+    monkeypatch.setenv("EVAL_ENABLED", "true")
+    with TestClient(create_app(service)) as client:
+        yield client

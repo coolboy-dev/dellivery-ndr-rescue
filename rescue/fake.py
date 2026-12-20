@@ -1,0 +1,53 @@
+"""Local simulation only. These methods and page tokens are NOT a sandbox API."""
+from threading import Lock
+
+from pydantic import SecretStr
+
+from .tms import Booking, Event, RemoteError
+
+
+class LocalFake:
+    tenants = {"local-alpha": "alpha", "local-beta": "beta"}
+
+    def __init__(self):
+        self.events = {
+            tenant: [Event("LOCAL-NDR-1", "LOCAL-001", "CUSTOMER_NOT_REACHABLE")]
+            for tenant in self.tenants.values()
+        }
+        self.bookings = {}
+        self.actions = {}
+        self.lock = Lock()
+        self.latency = 0.0
+
+    def check_timeout(self, timeout):
+        # Simulate transport timeouts deterministically, without waiting.
+        if self.latency > timeout:
+            raise TimeoutError
+
+    def identify(self, key: SecretStr):
+        return self.tenants.get(key.get_secret_value())
+
+    def page(self, tenant, token, *, timeout):
+        self.check_timeout(timeout)
+        start = int(token or 0)
+        events = self.events[tenant]
+        end = start + 50
+        return events[start:end], str(end) if end < len(events) else None
+
+    def reschedule(self, booking: Booking, *, timeout, headers):
+        # Simulate Idempotency-Key = action_id. Never overwrite a prior action.
+        self.check_timeout(timeout)
+        if headers.get("Idempotency-Key") != str(booking.action_id):
+            raise RemoteError(400)
+        key = booking.tenant, headers["Idempotency-Key"]
+        with self.lock:
+            if key in self.actions:
+                if self.actions[key] != booking:
+                    raise RemoteError(409)
+                return
+            self.actions[key] = booking
+            self.bookings[booking.tenant, booking.ndr_id] = booking
+
+    def read_booking(self, tenant: str, ndr_id: str, *, timeout=3) -> Booking | None:
+        self.check_timeout(timeout)
+        return self.bookings.get((tenant, ndr_id))

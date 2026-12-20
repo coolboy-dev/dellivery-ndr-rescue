@@ -12,6 +12,8 @@ class Event:
     ndr_id: str
     awb: str
     reason: str
+    preferred: str = "en"
+    contact_ref: str | None = None
 
 
 @dataclass(frozen=True)
@@ -19,9 +21,11 @@ class Booking:
     tenant: str
     ndr_id: str
     awb: str
-    day: date
-    slot: str
+    day: date | None
+    slot: str | None
     action_id: UUID
+    kind: str = "reattempt"
+    details: dict | None = None
 
 
 class RemoteError(Exception):

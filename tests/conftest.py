@@ -27,7 +27,7 @@ def database(tmp_path_factory):
 def service(database):
     service = Rescue(database, LocalFake(), clock=lambda: date(2026, 12, 21))
     with service.connect() as db:
-        db.execute("TRUNCATE timeline, conversations, ndr_events, feed_progress, tms_budget")
+        db.execute("TRUNCATE suppressions, timeline, conversations, ndr_events, feed_progress, tms_budget")
     return service
 
 
@@ -37,3 +37,9 @@ def client(service, monkeypatch):
     monkeypatch.setenv("EVAL_ENABLED", "true")
     with TestClient(create_app(service)) as client:
         yield client
+
+
+@pytest.fixture(autouse=True)
+def offline_only(monkeypatch):
+    monkeypatch.delenv("NDR_MODEL", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)

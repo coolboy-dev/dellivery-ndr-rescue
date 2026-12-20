@@ -33,6 +33,7 @@ def run_jobs(service, tenant, stop):
     while not stop.wait(5):
         try:
             service.recover_one()
+            service.remind_one()
             if tenant:
                 service.feed.page(tenant)
         except Unavailable:

@@ -1,34 +1,25 @@
-from dataclasses import dataclass
 from uuid import UUID, uuid4
 
 import psycopg
 from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
 from pydantic import SecretStr
 
+from .contact import Turn, lock_contact, record, remind_one, reply, suppress, sync_stop
+from .copy import LANGS, opening, say
+from .dialogue import propose, safe_text
 from .feed import Feed
+from .slots import eligible, today_ist
 from .tms import Booking, Gateway, Unavailable
-from .slots import eligible, parse_slot, today_ist
+from .understand import STOP, YES, normal
 
-ASK = ("Choose morning, afternoon or evening from today through three days "
-       "ahead, except Sunday. Send a date and slot, e.g. YYYY-MM-DD morning.")
-OPENING = "We couldn't reach you for your cash-on-delivery parcel. " + ASK
-HOLD = "I can't verify the booking. Please wait for a manual check."
+REASONS = {"CUSTOMER_NOT_REACHABLE", "ADDRESS_ISSUE", "CUSTOMER_REFUSED",
+           "COD_NOT_READY", "FUTURE_DELIVERY_REQUESTED"}
 
 
-def record(db, cid, actor, detail):
-    db.execute("INSERT INTO timeline (conversation_id, actor, detail) VALUES (%s,%s,%s)",
-               (cid, actor, detail))
-
-
-@dataclass
-class Turn:
-    messages: list[str]
-    needs_review: bool = False
-
-
-def reply(db, cid, message, *, needs_review=False):
-    record(db, cid, "bot", message)
-    return Turn([message], needs_review)
+def build_action(case, action_id):
+    return Booking(case["tenant"], case["ndr_id"], case["awb"], case["delivery_day"],
+                   case["slot"], action_id, case["kind"], case["details"])
 
 
 class Rescue:
@@ -47,16 +38,22 @@ class Rescue:
         if not tenant:
             return None
         event = self.feed.find(tenant, awb)
-        if not event or event["reason"] != "CUSTOMER_NOT_REACHABLE":
+        if not event or event["reason"] not in REASONS:
             return None
         ndr = event["ndr_id"]
+        lang = event["preferred"] if event["preferred"] in LANGS else "en"
+        contact = event["contact_ref"] or awb
         with self.connect() as db:
+            lock_contact(db, tenant, contact)
+            if db.execute("SELECT 1 FROM suppressions WHERE tenant=%s AND contact_ref=%s",
+                          (tenant, contact)).fetchone():
+                return None
             cid = uuid4()
             created = db.execute(
-                """INSERT INTO conversations (id, tenant, ndr_id, awb, phase)
-                   VALUES (%s,%s,%s,%s,'collect')
+                """INSERT INTO conversations (id,tenant,ndr_id,awb,phase,reason,language,contact_ref,remind_at)
+                   VALUES (%s,%s,%s,%s,'collect',%s,%s,%s,now()+interval '1 hour')
                    ON CONFLICT (tenant, ndr_id) DO NOTHING""",
-                (cid, tenant, ndr, awb),
+                (cid, tenant, ndr, awb, event["reason"], lang, contact),
             )
             if not created.rowcount:
                 prior = db.execute(
@@ -65,64 +62,73 @@ class Rescue:
                 ).fetchone()
                 return prior["id"], []
             record(db, cid, "tms", event["reason"])
-            return cid, reply(db, cid, OPENING).messages
+            return cid, reply(db, cid, opening(event["reason"], lang)).messages
 
     def turn(self, cid: UUID, text: str):
-        words = " ".join(text.casefold().split())
+        words = normal(text)
         with self.connect() as db:
+            ref = db.execute("SELECT tenant, contact_ref FROM conversations WHERE id=%s",
+                             (cid,)).fetchone()
+            if not ref:
+                return None
+            lock_contact(db, ref["tenant"], ref["contact_ref"])
             case = db.execute("SELECT * FROM conversations WHERE id=%s FOR UPDATE",
                               (cid,)).fetchone()
-            if not case:
-                return None
-            phase = case["phase"]
             if case["stopped"]:
                 return Turn([])
-            if words == "stop":
-                record(db, cid, "customer", "STOP")
-                db.execute("UPDATE conversations SET stopped=true WHERE id=%s", (cid,))
+            if STOP.fullmatch(words):
+                action = suppress(db, case)
+                db.commit()  # Local silence does not depend on upstream availability.
+                return sync_stop(self, case, action) if action else Turn([])
+
+            db.execute("UPDATE conversations SET remind_at=NULL WHERE id=%s", (cid,))
+            record(db, cid, "customer", safe_text(text, case))
+            phase = case["phase"]
+            if case["owned"] or phase in {"closed", "handoff", "booked", "resolved"}:
                 return Turn([])
-            if phase == "booked":
-                return Turn([])
-            if phase in ("verifying", "review"):
-                return reply(db, cid, HOLD, needs_review=True)
+            lang = case["language"]
+            if phase in {"verifying", "review"}:
+                return reply(db, cid, say(lang, "hold"), needs_review=True)
 
             today = self.clock()
-            if phase == "confirm" and words in {"yes", "yes, correct", "confirm"}:
-                day, slot = case["delivery_day"], case["slot"]
-                if eligible(day, today):
-                    booking = Booking(case["tenant"], case["ndr_id"], case["awb"],
-                                      day, slot, uuid4())
-                    record(db, cid, "customer", f"Confirmed {day} {slot}")
+            if phase == "confirm" and words in YES:
+                if case["kind"] == "prepaid":
+                    db.execute("UPDATE conversations SET phase='handoff' WHERE id=%s", (cid,))
+                    record(db, cid, "system", "Prepaid request queued. No payment action.")
+                    return reply(db, cid, say(lang, "prepaid"))
+                if case["kind"] != "reattempt" or eligible(case["delivery_day"], today):
+                    booking = build_action(case, uuid4())
                     db.execute(
                         """UPDATE conversations SET phase='verifying', action_id=%s,
                            check_after=now()+interval '2 minutes' WHERE id=%s""",
                         (booking.action_id, cid),
                     )
-                    record(db, cid, "system", f"Requested {booking.action_id} {day} {slot}")
-                    # The intent must be durable before the external side effect.
+                    record(db, cid, "system", f"Confirmed {booking.kind} · {booking.action_id}")
                     db.commit()
                     return self.write_and_check(cid, booking)
 
-            choice = parse_slot(words, today)
-            if choice:
-                day, slot = choice
-                record(db, cid, "customer", f"Proposed {day} {slot}")
-                db.execute(
-                    """UPDATE conversations SET phase='confirm', delivery_day=%s, slot=%s
-                       WHERE id=%s""", (day, slot, cid),
-                )
-                return reply(db, cid, f"Re-attempt on {day} {slot} IST? Reply YES to confirm "
-                                     "or send a different date and slot.")
+            def check_pin(pin):
+                tenant = case["tenant"]
+                ok = self.gateway.call(tenant, self.tms.serviceable, tenant, pin)
+                record(db, cid, "tms", "PIN accepted" if ok else "PIN rejected")
+                return ok
 
-            # An unclear turn invalidates the previous proposal. Don't retain free text.
-            record(db, cid, "customer", "No valid slot or current confirmation")
-            db.execute("""UPDATE conversations SET phase='collect', delivery_day=NULL,
-                          slot=NULL WHERE id=%s""", (cid,))
-            return reply(db, cid, ASK)
+            choice = propose(case, text, today, check_pin)
+            db.execute("""UPDATE conversations SET phase=%s, kind=%s, language=%s,
+                          delivery_day=%s, slot=%s, details=%s WHERE id=%s""",
+                       (choice.phase, choice.kind, choice.language, choice.day,
+                        choice.slot, Jsonb(choice.details), cid))
+            record(db, cid, "bot", choice.render(masked=True))
+            return Turn([choice.render()])
+
+    def remind_one(self):
+        with self.connect() as db:
+            return remind_one(db)
 
     def write_and_check(self, cid: UUID, booking: Booking):
         try:
-            self.gateway.call(booking.tenant, self.tms.reschedule, booking, write=True,
+            write = self.tms.reschedule if booking.kind == "reattempt" else self.tms.save
+            self.gateway.call(booking.tenant, write, booking, write=True,
                               headers={"Idempotency-Key": str(booking.action_id)})
         except Unavailable:
             # Even a server error can arrive after commit. Only read from here on.
@@ -143,14 +149,19 @@ class Rescue:
                               (cid,)).fetchone()
             if case["action_id"] != booking.action_id or case["phase"] != "verifying":
                 return Turn([], needs_review=True)
-            record(db, cid, "tms", "Booking verified" if verified else "Booking unverified")
-            db.execute("UPDATE conversations SET phase=%s, check_after=NULL WHERE id=%s",
-                       ("booked" if verified else "review", cid))
-            if case["stopped"] or not notify:
+            record(db, cid, "tms", f"{booking.kind} verified" if verified else "Unverified change")
+            phase = "booked" if booking.kind == "reattempt" else "resolved"
+            db.execute("""UPDATE conversations SET phase=%s, check_after=NULL,
+                          resolved_at=CASE WHEN %s THEN now() END,
+                          details=CASE WHEN %s THEN '{}'::jsonb ELSE details END WHERE id=%s""",
+                       (phase if verified else "review", verified, verified, cid))
+            if case["stopped"] or case["owned"] or not notify:
                 return Turn([], needs_review=not verified)
+            lang = case["language"]
             if not verified:
-                return reply(db, cid, HOLD, needs_review=True)
-            return reply(db, cid, f"Re-attempt booked for {booking.day} {booking.slot} IST.")
+                return reply(db, cid, say(lang, "hold"), needs_review=True)
+            slot = say(lang, booking.slot) if booking.slot else ""
+            return reply(db, cid, say(lang, booking.kind, date=booking.day, slot=slot))
 
     def recover_one(self, *, operator_case: UUID | None = None):
         """Lease a stale intent or a specific review case. No write call here."""
@@ -171,7 +182,5 @@ class Rescue:
             db.execute("""UPDATE conversations SET phase='verifying',
                           check_after=now()+interval '2 minutes' WHERE id=%s""", (cid,))
             record(db, cid, "operator" if operator_case else "system", "Requested read-back")
-        booking = Booking(case["tenant"], case["ndr_id"], case["awb"],
-                          case["delivery_day"], case["slot"], case["action_id"])
-        self.verify(cid, booking, notify=False)
+        self.verify(cid, build_action(case, case["action_id"]), notify=False)
         return True

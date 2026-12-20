@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from rescue.api import create_app
-from rescue.slots import parse_slot
+from rescue.understand import interpret
 
 START = "/api/eval/conversations"
 
@@ -105,7 +105,7 @@ def test_date_rechecked_at_confirmation(client, service):
     "2026-02-30 afternoon", "today noon", "maybe tomorrow morning",
 ])
 def test_reject_sunday_past_too_far_invalid_or_ambiguous(text):
-    assert parse_slot(text, date(2026, 12, 18)) is None
+    assert interpret(text, "en", date(2026, 12, 18))[1] != "reattempt"
 
 
 def test_lost_acknowledgement(client, service):

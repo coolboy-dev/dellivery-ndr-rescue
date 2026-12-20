@@ -21,9 +21,10 @@ class Feed:
             # Commit the page and its checkpoint together. A concurrent reader
             # that finished first must not have its newer checkpoint overwritten.
             db.cursor().executemany(
-                """INSERT INTO ndr_events (tenant, ndr_id, awb, reason) VALUES (%s,%s,%s,%s)
+                """INSERT INTO ndr_events (tenant, ndr_id, awb, reason, preferred, contact_ref)
+                   VALUES (%s,%s,%s,%s,%s,%s)
                    ON CONFLICT (tenant, ndr_id) DO NOTHING""",
-                [(tenant, e.ndr_id, e.awb, e.reason) for e in events],
+                [(tenant, e.ndr_id, e.awb, e.reason, e.preferred or "en", e.contact_ref) for e in events],
             )
             db.execute("""UPDATE feed_progress SET next_page=%s
                           WHERE tenant=%s AND next_page IS NOT DISTINCT FROM %s""",
@@ -37,7 +38,7 @@ class Feed:
         while True:
             with self.connect() as db:
                 rows = db.execute(
-                    "SELECT ndr_id, reason FROM ndr_events WHERE tenant=%s AND awb=%s LIMIT 2",
+                    "SELECT ndr_id, reason, preferred, contact_ref FROM ndr_events WHERE tenant=%s AND awb=%s LIMIT 2",
                     (tenant, awb),
                 ).fetchall()
             if rows:

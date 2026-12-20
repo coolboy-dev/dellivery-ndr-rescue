@@ -14,6 +14,7 @@ class LocalFake:
             tenant: [Event("LOCAL-NDR-1", "LOCAL-001", "CUSTOMER_NOT_REACHABLE")]
             for tenant in self.tenants.values()
         }
+        self.opted_out = set()
         self.bookings = {}
         self.actions = {}
         self.lock = Lock()
@@ -34,7 +35,26 @@ class LocalFake:
         end = start + 50
         return events[start:end], str(end) if end < len(events) else None
 
-    def reschedule(self, booking: Booking, *, timeout, headers):
+    def serviceable(self, tenant, pin, *, timeout):
+        self.check_timeout(timeout)
+        # Synthetic rejection to exercise a valid-looking but unserved PIN.
+        return pin != "999999"
+
+    def opt_out(self, tenant, contact, *, timeout, headers):
+        self.check_timeout(timeout)
+        with self.lock:
+            self.opted_out.add((tenant, contact))
+
+    def suppressed(self, tenant, contact, *, timeout):
+        self.check_timeout(timeout)
+        return (tenant, contact) in self.opted_out
+
+    def reschedule(self, booking: Booking, **options):
+        return self.save(booking, **options)
+
+    def save(self, booking: Booking, *, timeout, headers):
+        if booking.kind not in {"reattempt", "address_update", "rto"}:
+            raise RemoteError(400)
         # Simulate Idempotency-Key = action_id. Never overwrite a prior action.
         self.check_timeout(timeout)
         if headers.get("Idempotency-Key") != str(booking.action_id):

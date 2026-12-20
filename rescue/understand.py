@@ -8,7 +8,10 @@ from .slots import eligible
 YES = {"yes", "yes please", "yes correct", "confirm", "confirmed", "yes confirm",
        "haan", "ha", "haan sahi hai", "हाँ", "हां", "हाँ सही है", "हां सही है",
        "ஆம்", "ஆம் சரி", "சரி"}
-STOP = re.compile(r"^(?:please )?(?:stop|unsubscribe|opt out|मैसेज बंद करें|संदेश बंद करें|நிறுத்து)(?: all| messaging| messages| texting| me| please)*$")
+STOP = re.compile(
+    r"^(?:please )?(?:stop|unsubscribe|opt out|मैसेज बंद करें|संदेश बंद करें|நிறுத்து)(?:[\s?;:–-].*)?$"
+    r"|^(?:message|sms|msg)(?: bhejna)? band (?:karo|kijiye)$"
+)
 DAYS = {
     0: ("today", "aaj", "आज", "இன்று"),
     1: ("tomorrow", "kal", "कल", "நாளை"),
@@ -22,12 +25,12 @@ SLOTS = {
 }
 PIN = re.compile(r"(?<!\d)[0-9]{5,7}(?!\d)")
 PRIVATE = re.compile(r"(?:\d[ -]?){8,}|@|https?://|\b(?:otp|cvv|password|upi pin|card number|api.key)\b", re.I)
-ABUSE = r"idiot|useless|stupid|pagal|बेकार|परेशान मत|பயனற்ற|தொல்லை|shut up|fuck"
+ABUSE = r"idiot|useless|stupid|go to hell|pagal|bekaar|bekar|बेकार|परेशान मत|பயனற்ற|தொல்லை|shut up|fuck"
 PROMISE = r"discount|refund|free delivery|छूट|रिफंड|தள்ளுபடி|பணம் திரும்ப"
 RETURN = (r"\b(?:return|cancel|refuse|refused|reject|wapas|vaapas)\b|never ordered|did(?:n't| not) order|"
           r"don['’]t want|do not want|not ordered|nahi chahiye|order (?:hi )?nahi|"
           r"रद्द|वापस|नहीं चाहिए|ऑर्डर नहीं|ரத்து|ஆர்டர் செய்யவில்லை|திருப்பி|வேண்டாம்")
-PREPAID = r"prepaid|\bupi\b|pay online|online payment|ऑनलाइन|ஆன்லைனில்"
+PREPAID = r"prepaid|\bupi\b|pay online|online pay(?:ment)?|ऑनलाइन|ஆன்லைனில்"
 UNCLEAR = (r"maybe|perhaps|\bnoon\b|not sure|instead of|\bor\b|don't (?:want to )?(?:cancel|return|deliver)|"
            r"do not (?:want to )?(?:cancel|return|deliver)|not (?:today|tomorrow|now)|no thanks|शायद|வேண்டாமா")
 ADDRESS = r"address|landmark|pincode|pin code|पता|पिनकोड|முகவரி|பின்கோடு|near |ke paas|के पास|அருகில்"
@@ -42,7 +45,7 @@ def language(words, previous):
         return "ta"
     if re.search("[\u0900-\u097f]", words):
         return "hi"
-    if re.search(r"\b(haan|nahi|hai|bhaiya|aaj|kal|ghar|parso|shaam|sham|subah|dopahar|bhej|karo|chahiye|kya|lunga|kaun|galat|tha|paas)\b", words):
+    if re.search(r"\b(haan|nahi|hai|bhaiya|aaj|kal|ghar|parso|shaam|sham|subah|dopahar|bhej|karo|chahiye|kya|lunga|kaun|galat|tha|paas|bekaar|bekar|tum|khao|mat|batao|accha|achha|sakta|hoon)\b", words):
         return "hinglish"
     if words in YES or not re.search("[a-z]", words):
         return previous
@@ -118,8 +121,9 @@ def address_parts(text, prior):
         parts["pincode"] = pins[0] if len(pins) == 1 else ""
     line = PIN.sub("", text)
     line = re.sub(r"\b(?:pin(?:\s*code)?|पिनकोड|பின்கோடு)\b", "", line, flags=re.I)
-    line = re.split(r"[।.]\s*", line.strip(" .।"))[-1].strip(" ,:")
-    line = re.sub(r"^(?:it is|my address is|new address|address|house number)[: ]+", "", line, flags=re.I)
+    # Remove conversational prefixes without splitting house abbreviations like "No. 8".
+    line = re.sub(r"^(?:[^.।\d]*[.।]\s*)(?=\D*\d)", "", line.strip(" .।")).strip(" ,:")
+    line = re.sub(r"^(?:it is|my address is|(?:full |new |delivery |corrected )?address|house number)[: ]+", "", line, flags=re.I)
     fields = re.split(r"(?:\bnear\b|\blandmark\b)[: ]*", line, maxsplit=1, flags=re.I)
     if len(fields) == 1 and re.search(r"ke paas|के पास|அருகில்", line, re.I):
         fields = re.split(r"ke paas|के पास|அருகில்", line, flags=re.I)[0].rsplit(",", 1)

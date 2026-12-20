@@ -154,3 +154,42 @@ def test_filtered_hint_cannot_execute_a_write(service, monkeypatch):
     service.turn(cid, "delivery for Mira 9898989898")
     assert "Mira" not in str(post.call_args) and "9898989898" not in str(post.call_args)
     assert not service.tms.actions
+
+
+@pytest.mark.parametrize("message", ["STOP now", "stop sending texts", "message band karo", "STOP!"])
+def test_optout_command_does_not_call_model(service, monkeypatch, message):
+    cid, _ = start(service)
+    hint = Mock()
+    monkeypatch.setattr("rescue.understand.suggest", hint)
+    assert service.turn(cid, message).messages == []
+    hint.assert_not_called()
+    assert state(service)["stopped"] and service.tms.opted_out
+
+
+def test_address_header_is_not_part_of_house(service):
+    cid, _ = start(service, "ADDRESS_ISSUE")
+    service.turn(cid, "Delivery address: 18 Oak Lane, near West Gate, 400021")
+    assert state(service)["details"]["line1"] == "18 Oak Lane"
+
+
+def test_model_hint_is_a_proposal_only(service, monkeypatch):
+    cid, _ = start(service)
+    monkeypatch.setenv("NDR_MODEL", "test")
+    monkeypatch.setenv("OPENAI_API_KEY", "test-only")
+    result = Mock()
+    result.json.return_value = {"choices": [{"message": {"content": (
+        '{"language":"en","topic":"slot","offset":3,"slot":"morning","tone":"thanks"}'
+    )}}]}
+    monkeypatch.setattr("rescue.model.httpx.post", Mock(return_value=result))
+    response = service.turn(cid, "Please come early three days later")
+    assert "Thanks" in response.messages[0] and "2026-12-24 morning" in response.messages[0]
+    assert state(service)["phase"] == "confirm" and not service.tms.actions
+
+
+def test_online_pay_in_hinglish_needs_consent_before_handoff(service):
+    cid, _ = start(service, "COD_NOT_READY")
+    asked = service.turn(cid, "Online pay karna hai")
+    assert "Prepaid request" in asked.messages[0] and state(service)["phase"] == "confirm"
+    service.turn(cid, "haan")
+    assert state(service)["phase"] == "handoff" and state(service)["kind"] == "prepaid"
+    assert not service.tms.actions

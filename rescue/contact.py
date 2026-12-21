@@ -40,9 +40,9 @@ def suppress(db, case):
 
 
 def sync_stop(service, case, action):
-    tenant, contact = case["tenant"], case["contact_ref"]
+    tenant, awb = case["tenant"], case["awb"]
     try:
-        service.gateway.call(tenant, service.tms.opt_out, tenant, contact, write=True,
+        service.gateway.call(tenant, service.tms.opt_out, tenant, awb, write=True,
                              headers={"Idempotency-Key": str(action["action_id"])})
     except Unavailable:
         pass
@@ -50,9 +50,9 @@ def sync_stop(service, case, action):
 
 
 def verify_stop(service, case, action):
-    tenant, contact = case["tenant"], case["contact_ref"]
+    tenant, awb = case["tenant"], case["awb"]
     try:
-        verified = service.gateway.call(tenant, service.tms.suppressed, tenant, contact)
+        verified = service.gateway.call(tenant, service.tms.suppressed, tenant, awb)
     except Unavailable:
         verified = False
     with service.connect() as db:

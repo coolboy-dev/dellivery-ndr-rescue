@@ -1,5 +1,6 @@
 import logging
 import os
+import time
 from contextlib import asynccontextmanager
 from threading import Event, Thread
 from uuid import UUID
@@ -12,6 +13,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, SecretStr
 
 from .fake import LocalFake
+from .sandbox import Sandbox
 from .service import Rescue
 from .tms import Unavailable
 from .web import mount
@@ -31,8 +33,12 @@ def messages(texts):
 
 
 def run_jobs(service, tenant, stop):
+    next_cleanup = 0
     while not stop.wait(5):
         try:
+            if isinstance(service.tms, Sandbox) and time.monotonic() >= next_cleanup:
+                service.tms.expire()
+                next_cleanup = time.monotonic() + 600
             service.recover_one()
             service.remind_one()
             if tenant:
@@ -46,11 +52,8 @@ def run_jobs(service, tenant, stop):
 def create_app(service: Rescue | None = None):
     @asynccontextmanager
     async def lifespan(app):
-        tenant = os.getenv("POLL_LOCAL_TENANT")
-        if tenant and tenant not in LocalFake.tenants.values():
-            raise RuntimeError("Unknown local poll tenant")
         stop = Event()
-        worker = Thread(target=run_jobs, args=(service, tenant, stop), daemon=True)
+        worker = Thread(target=run_jobs, args=(service, poll_tenant, stop), daemon=True)
         worker.start()
         try:
             yield
@@ -60,7 +63,9 @@ def create_app(service: Rescue | None = None):
 
     enabled = os.getenv("EVAL_ENABLED", "").lower() == "true"
     demo = os.getenv("DEMO_ENABLED", "").lower() == "true"
-    active = enabled or demo or bool(os.getenv("OPS_TENANT"))
+    sandbox = os.getenv("TMS_MODE") == "sandbox"
+    owner = os.getenv("TMS_API_KEY") if sandbox else None
+    active = enabled or demo or bool(owner or os.getenv("OPS_TENANT"))
     app = FastAPI(lifespan=lifespan if active else None, docs_url=None, redoc_url=None)
 
     @app.middleware("http")
@@ -84,10 +89,26 @@ def create_app(service: Rescue | None = None):
     if not active:
         return app
     if service is None:
-        if os.getenv("TMS_MODE") != "local-fake":
-            raise RuntimeError("Only the explicit local-fake TMS is available.")
-        service = Rescue(os.environ["DATABASE_URL"], LocalFake(demo=demo))
-    mount(app, service, demo)
+        dsn = os.environ["DATABASE_URL"]
+        if sandbox:
+            if demo:
+                raise RuntimeError("The public demo picker is restricted to the local fake")
+            for logger in ("httpx", "httpcore"):
+                logging.getLogger(logger).setLevel(logging.WARNING)
+            service = Rescue(dsn, Sandbox(dsn, os.environ["TMS_VAULT_KEY"], owner_key=owner))
+        elif os.getenv("TMS_MODE") == "local-fake":
+            service = Rescue(dsn, LocalFake(demo=demo))
+        else:
+            raise RuntimeError("Set TMS_MODE to sandbox or local-fake")
+    if isinstance(service.tms, Sandbox):
+        desk_tenant = service.tms.owner
+        poll_tenant = desk_tenant if os.getenv("POLL_ENABLED", "").lower() == "true" else None
+    else:
+        desk_tenant = os.getenv("OPS_TENANT")
+        poll_tenant = os.getenv("POLL_LOCAL_TENANT")
+        if poll_tenant and poll_tenant not in LocalFake.tenants.values():
+            raise RuntimeError("Unknown local poll tenant")
+    mount(app, service, demo, desk_tenant)
     if not enabled:
         return app
 

@@ -1,0 +1,205 @@
+"""Contract checks for the real HTTP adapter. Every upstream request stays offline."""
+import json
+from uuid import UUID
+
+import httpx
+import pytest
+from cryptography.fernet import Fernet
+from fastapi.testclient import TestClient
+from pydantic import SecretStr
+
+from rescue.api import create_app
+from rescue.sandbox import Sandbox
+from rescue.service import Rescue
+from rescue.tms import Unavailable
+
+ROOT = "/api/eval/conversations"
+KEY = "synthetic-eval-credential"
+EVENT = {
+    "awb": "CASE-123", "ndr_id": "ndr-123", "status": "open",
+    "reason_code": "CUSTOMER_NOT_REACHABLE",
+    "customer": {"preferred_language": "ta", "phone": "9000000000"},
+    "address": {"city": "Bengaluru", "line1": "Private street"},
+}
+
+
+class Wire:
+    """Minimal HTTP simulation. Keep independent request and shipment state."""
+
+    def __init__(self, fault=None):
+        self.fault = fault
+        self.calls = []
+        self.writes = []
+        self.shipment = {"awb": EVENT["awb"], "status": "NDR", "next_attempt": None,
+                         "payment_mode": "COD", "opted_out": False,
+                         "timeline": [{"event": "DELIVERY_FAILED"}]}
+
+    def __call__(self, request):
+        assert request.url.host == "d2fx6o52qv8n2b.cloudfront.net"
+        assert request.headers["authorization"] == "Bearer " + KEY
+        assert KEY not in str(request.url)
+        path = request.url.path
+        self.calls.append(path)
+        if path == "/v1/ndr":
+            params = request.url.params
+            if "awb" in params:
+                assert dict(params) == {"awb": EVENT["awb"]}
+                return httpx.Response(200, json={"data": [EVENT]})
+            number = int(params["page"])
+            assert params["status"] == "open" and params["per_page"] == "50"
+            return httpx.Response(200, json={"data": [EVENT], "page": number,
+                                            "next_page": 2 if number == 1 else None})
+        if path.startswith("/v1/pincodes/"):
+            return httpx.Response(200, json={"valid": True, "serviceable": path.endswith("560038")})
+        if request.method == "GET":
+            assert path == "/v1/shipments/CASE-123"
+            if self.writes and self.fault == "unreadable":
+                return httpx.Response(500)
+            return httpx.Response(200, json=self.shipment)
+        assert request.method == "POST"
+        body = json.loads(request.content)
+        action_id = request.headers["Idempotency-Key"]
+        UUID(action_id)
+        self.writes.append((path, body, action_id))
+        if self.fault == "before" and len(self.writes) == 1:
+            return httpx.Response(503)
+        if path == "/v1/shipments/CASE-123/reattempt":
+            assert body == {"date": "2026-12-22", "slot": "morning", "note": action_id}
+            self.shipment.update(status="REATTEMPT_SCHEDULED",
+                                 next_attempt={"date": body["date"], "slot": body["slot"]})
+            evidence = {"event": "REATTEMPT_SCHEDULED",
+                        "detail": "another action" if self.fault == "wrong" else action_id}
+        elif path == "/v1/shipments/CASE-123/address":
+            assert body == {"line1": "Flat 10, Lake Road", "landmark": "Gate A",
+                            "city": "Bengaluru", "pincode": "560038"}
+            self.shipment["address"] = body
+            evidence = {"event": "ADDRESS_UPDATED"}
+        elif path == "/v1/shipments/CASE-123/payment-mode":
+            assert body == {"mode": "prepaid"}
+            self.shipment.update(payment_mode="PREPAID_PENDING", payment_link="private-link")
+            evidence = {"event": "PAYMENT_LINK_SENT"}
+        elif path == "/v1/shipments/CASE-123/rto":
+            assert set(body) == {"reason"}
+            self.shipment["status"] = "RTO_CONFIRMED"
+            evidence = {"event": "RTO_CONFIRMED"}
+        else:
+            assert path == "/v1/shipments/CASE-123/opt-out" and body == {}
+            self.shipment["opted_out"] = True
+            evidence = {"event": "CUSTOMER_OPTED_OUT"}
+        self.shipment["timeline"].append(evidence)
+        if self.fault == "lost":
+            raise httpx.ReadTimeout("simulated lost response")
+        if self.fault == "after":
+            return httpx.Response(500)
+        return httpx.Response(200, json={"ok": True})
+
+
+@pytest.fixture
+def sandbox(service, monkeypatch):
+    monkeypatch.setenv("EVAL_ENABLED", "true")
+    vault = Fernet.generate_key().decode()
+    wire = Wire()
+
+    def fresh(owner=None):
+        tms = Sandbox(service.dsn, vault, owner_key=owner, transport=httpx.MockTransport(wire))
+        return Rescue(service.dsn, tms, clock=service.clock)
+
+    return wire, fresh
+
+
+def begin(client):
+    response = client.post(ROOT, json={"awb": EVENT["awb"], "tms_api_key": KEY})
+    assert response.status_code == 200 and KEY not in response.text
+    assert "பார்சலுக்கு" in response.json()["messages"][0]["text"]
+    return ROOT + "/" + response.json()["conversation_id"] + "/messages"
+
+
+@pytest.mark.parametrize("fault", ["lost", "after", "before", "wrong", "unreadable"])
+def test_retry_only_after_an_unchanged_read_and_never_claim_wrong_booking(sandbox, fault, caplog):
+    wire, fresh = sandbox
+    wire.fault = fault
+    with TestClient(create_app(fresh())) as client:
+        url = begin(client)
+        result = client.post(url, json={"text": "tomorrow morning"})
+        assert "confirm" in result.text and not wire.writes
+    # The fresh service has no owner key and must retrieve the encrypted evaluator key.
+    with TestClient(create_app(fresh())) as client:
+        result = client.post(url, json={"text": "yes"})
+        if fault in ("wrong", "unreadable"):
+            assert result.status_code == 409 and "booked" not in result.text
+        else:
+            assert result.status_code == 200 and "booked" in result.text
+        client.post(url, json={"text": "yes"})
+    assert len(wire.writes) == (2 if fault == "before" else 1)
+    if fault == "before":
+        assert wire.writes[0] == wire.writes[1]
+        assert wire.calls[2:5] == ["/v1/shipments/CASE-123/reattempt",
+                                   "/v1/shipments/CASE-123", "/v1/shipments/CASE-123/reattempt"]
+    assert len(wire.shipment["timeline"]) == 2
+    with fresh().connect() as db:
+        stored = db.execute("SELECT * FROM sandbox_credentials").fetchone()
+        assert KEY.encode() not in stored["ciphertext"]
+        assert "9000000000" not in str(db.execute("SELECT * FROM conversations").fetchall())
+    assert KEY not in caplog.text
+
+
+@pytest.mark.parametrize("message,ending", [
+    ("Flat 10, Lake Road, near Gate A, pincode 560038", "address"),
+    ("return the parcel", "rto"), ("please switch to prepaid", "payment-mode"),
+    ("STOP", "opt-out")
+])
+def test_sandbox_consent_and_write_contracts(sandbox, message, ending):
+    wire, fresh = sandbox
+    wire.fault = "lost"
+    with TestClient(create_app(fresh())) as client:
+        url = begin(client)
+        result = client.post(url, json={"text": message})
+        if message != "STOP":
+            assert not wire.writes
+            result = client.post(url, json={"text": "yes"})
+        else:
+            assert result.json() == {"messages": []}
+        assert result.status_code == 200 and "private-link" not in result.text
+    assert len(wire.writes) == 1 and wire.writes[0][0].endswith("/" + ending)
+
+
+def test_nonserviceable_pin_blocks_write(sandbox):
+    wire, fresh = sandbox
+    with TestClient(create_app(fresh())) as client:
+        url = begin(client)
+        r = client.post(url, json={"text": "Flat 10, Lake Road, near Gate A, pincode 999999"})
+        assert "can't use" in r.text
+        client.post(url, json={"text": "yes"})
+    assert wire.calls[-1] == "/v1/pincodes/999999" and not wire.writes
+
+
+def test_pagination_and_scope(sandbox, monkeypatch):
+    wire, fresh = sandbox
+    service = fresh(KEY)
+    service.poll_once(service.tms.owner)
+    service.poll_once(service.tms.owner)
+    with service.connect() as db:
+        assert db.execute("SELECT count(*) FROM ndr_events").fetchone()["count"] == 1
+        assert db.execute("SELECT count(*) FROM conversations").fetchone()["count"] == 1
+    assert len(wire.calls) == 2
+    monkeypatch.setenv("OPS_USER", "desk")
+    monkeypatch.setenv("OPS_PASSWORD", "test-only")
+    with TestClient(create_app(fresh("unrelated"))) as client:
+        assert "CASE-123" not in client.get("/ops", auth=("desk", "test-only")).text
+    with TestClient(create_app(service)) as client:
+        assert "Open chat" in client.get("/ops", auth=("desk", "test-only")).text
+
+
+def test_expired_key_cannot_be_substituted_by_owner_key(sandbox):
+    wire, fresh = sandbox
+    service = fresh("unrelated")
+    with TestClient(create_app(service)) as client:
+        begin(client)
+    with service.connect() as db:
+        db.execute("UPDATE sandbox_credentials SET expires_at=now()")
+    tenant = service.tms.identify(SecretStr(KEY))
+    with pytest.raises(Unavailable):
+        service.tms.credential(tenant)
+    service.tms.expire()
+    with service.connect() as db:
+        assert db.execute("SELECT count(*) FROM sandbox_credentials").fetchone()["count"] == 0

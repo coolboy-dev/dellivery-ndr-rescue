@@ -27,7 +27,7 @@
 {% block nav %}
 <header class="top"><div class="bar">
   <div class="brand"><span class="logo">{{ icon("box") }}</span>Dellivery <b>/</b> <span>NDR Rescue</span></div>
-  <div class="tools"><span class="environment">Local simulation</span>
+  <div class="tools"><span class="environment">{{ 'TMS sandbox' if sandbox else 'Local simulation' }}</span>
   {% if desk and request.url.path != '/ops' %}<a href="/ops">{{ icon("desk") }} Ops console</a>{% endif %}
   {% if demo and request.url.path == '/ops' %}<a href="/">{{ icon("chat") }} Demo chat</a>{% endif %}</div>
 </div></header>

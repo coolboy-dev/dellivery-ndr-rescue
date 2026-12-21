@@ -56,11 +56,18 @@ class LocalFake:
         self.check_timeout(timeout)
         return (tenant, contact) in self.opted_out
 
+    def matches(self, action, *, timeout):
+        return self.read_booking(action.tenant, action.ndr_id, timeout=timeout) == action
+
+    def write(self, action, **options):
+        method = self.reschedule if action.kind == "reattempt" else self.save
+        method(action, **options)
+
     def reschedule(self, booking: Booking, **options):
         return self.save(booking, **options)
 
     def save(self, booking: Booking, *, timeout, headers):
-        if booking.kind not in {"reattempt", "address_update", "rto"}:
+        if booking.kind not in {"reattempt", "address_update", "rto", "prepaid"}:
             raise RemoteError(400)
         # Simulate Idempotency-Key = action_id. Never overwrite a prior action.
         self.check_timeout(timeout)

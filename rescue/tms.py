@@ -14,6 +14,7 @@ class Event:
     reason: str
     preferred: str = "en"
     contact_ref: str | None = None
+    city: str | None = None
 
 
 @dataclass(frozen=True)
@@ -37,6 +38,10 @@ class RemoteError(Exception):
 
 class Unavailable(Exception):
     """Safe to surface without carrying a raw upstream response."""
+
+
+class TransientFailure(Unavailable):
+    """A transport error or retryable status. The write might have committed."""
 
 
 def retry_seconds(value: str | None) -> float:
@@ -104,5 +109,5 @@ class Gateway:
                 delay = 0
             pause = max(delay, random.uniform(0.05, 0.15) * 2**attempt)
             if attempt + 1 == attempts or time.monotonic() + pause > deadline:
-                raise Unavailable
+                raise TransientFailure
             time.sleep(pause)

@@ -79,13 +79,15 @@ def test_not_ordered_and_change_of_mind(service):
     assert next(iter(service.tms.actions.values())).kind == "reattempt"
 
 
-def test_prepaid_is_only_a_request(service):
+def test_prepaid_requires_consent_and_confirms_link_only(service):
     cid, _ = start(service, "COD_NOT_READY")
     service.turn(cid, "Can I pay online?")
     assert state(service)["phase"] == "confirm"
-    service.turn(cid, "yes")
-    assert state(service)["phase"] == "handoff"
     assert not service.tms.actions
+    response = service.turn(cid, "yes")
+    assert "pending" in response.messages[0]
+    assert state(service)["phase"] == "resolved"
+    assert next(iter(service.tms.actions.values())).kind == "prepaid"
 
 
 @pytest.mark.parametrize("text,phase", [
@@ -186,10 +188,11 @@ def test_model_hint_is_a_proposal_only(service, monkeypatch):
     assert state(service)["phase"] == "confirm" and not service.tms.actions
 
 
-def test_online_pay_in_hinglish_needs_consent_before_handoff(service):
+def test_online_pay_in_hinglish_needs_consent_before_switch(service):
     cid, _ = start(service, "COD_NOT_READY")
     asked = service.turn(cid, "Online pay karna hai")
-    assert "Prepaid request" in asked.messages[0] and state(service)["phase"] == "confirm"
-    service.turn(cid, "haan")
-    assert state(service)["phase"] == "handoff" and state(service)["kind"] == "prepaid"
+    assert "Prepaid" in asked.messages[0] and state(service)["phase"] == "confirm"
     assert not service.tms.actions
+    service.turn(cid, "haan")
+    assert state(service)["phase"] == "resolved" and state(service)["kind"] == "prepaid"
+    assert len(service.tms.actions) == 1

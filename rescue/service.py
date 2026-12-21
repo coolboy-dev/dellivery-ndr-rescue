@@ -1,3 +1,5 @@
+import random
+import time
 from uuid import UUID, uuid4
 
 import psycopg
@@ -10,7 +12,7 @@ from .copy import LANGS, opening, say
 from .dialogue import propose, safe_text
 from .feed import Feed
 from .slots import eligible, today_ist
-from .tms import Booking, Gateway, Unavailable
+from .tms import Booking, Gateway, TransientFailure, Unavailable
 from .understand import STOP, YES, normal
 
 REASONS = {"CUSTOMER_NOT_REACHABLE", "ADDRESS_ISSUE", "CUSTOMER_REFUSED",
@@ -37,7 +39,7 @@ class Rescue:
         tenant = self.tms.identify(key)
         if not tenant:
             return None
-        return self.open_event(tenant, awb, self.feed.find(tenant, awb))
+        return self.open_event(tenant, awb, self.feed.find(tenant, awb, key))
 
     def poll_once(self, tenant):
         # Also drain indexed events after a crash between ingestion and outreach.
@@ -68,10 +70,10 @@ class Rescue:
                 return None
             cid = uuid4()
             created = db.execute(
-                """INSERT INTO conversations (id,tenant,ndr_id,awb,phase,reason,language,contact_ref,remind_at,unread_opening)
-                   VALUES (%s,%s,%s,%s,'collect',%s,%s,%s,now()+interval '1 hour',%s)
+                """INSERT INTO conversations (id,tenant,ndr_id,awb,phase,reason,language,contact_ref,remind_at,unread_opening,city)
+                   VALUES (%s,%s,%s,%s,'collect',%s,%s,%s,now()+interval '1 hour',%s,%s)
                    ON CONFLICT (tenant, ndr_id) DO NOTHING""",
-                (cid, tenant, ndr, awb, event["reason"], lang, contact, background),
+                (cid, tenant, ndr, awb, event["reason"], lang, contact, background, event["city"]),
             )
             if not created.rowcount:
                 prior = db.execute(
@@ -115,12 +117,13 @@ class Rescue:
 
             today = self.clock()
             if phase == "confirm" and words in YES:
-                if case["kind"] == "prepaid":
-                    db.execute("UPDATE conversations SET phase='handoff' WHERE id=%s", (cid,))
-                    record(db, cid, "system", "Prepaid request queued. No payment action.")
-                    return reply(db, cid, say(lang, "prepaid"))
                 if case["kind"] != "reattempt" or eligible(case["delivery_day"], today):
                     booking = build_action(case, uuid4())
+                    if hasattr(self.tms, "can_write") and not self.clear_for_write(booking):
+                        # No upstream intent was sent. A fresh human check is needed.
+                        db.execute("UPDATE conversations SET phase='handoff' WHERE id=%s", (cid,))
+                        record(db, cid, "tms", "Cannot confirm unchanged shipment. Write blocked.")
+                        return reply(db, cid, say(lang, "hold"), needs_review=True)
                     db.execute(
                         """UPDATE conversations SET phase='verifying', action_id=%s,
                            check_after=now()+interval '2 minutes' WHERE id=%s""",
@@ -148,22 +151,37 @@ class Rescue:
         with self.connect() as db:
             return remind_one(db)
 
-    def write_and_check(self, cid: UUID, booking: Booking):
+    def clear_for_write(self, action):
         try:
-            write = self.tms.reschedule if booking.kind == "reattempt" else self.tms.save
-            self.gateway.call(booking.tenant, write, booking, write=True,
-                              headers={"Idempotency-Key": str(booking.action_id)})
+            return self.gateway.call(action.tenant, self.tms.can_write, action)
         except Unavailable:
-            # Even a server error can arrive after commit. Only read from here on.
-            with self.connect() as db:
-                record(db, cid, "tms", "No reliable acknowledgement. Checking booking.")
+            return False
+
+    def write_and_check(self, cid: UUID, booking: Booking):
+        for attempt in range(2):
+            try:
+                self.gateway.call(booking.tenant, self.tms.write, booking, write=True,
+                                  headers={"Idempotency-Key": str(booking.action_id)})
+                break
+            except Unavailable as error:
+                with self.connect() as db:
+                    record(db, cid, "tms", "No reliable acknowledgement. Checking shipment.")
+                if attempt or not isinstance(error, TransientFailure) or not hasattr(self.tms, "can_write"):
+                    break
+                time.sleep(random.uniform(0.1, 0.3))
+                if not self.clear_for_write(booking):
+                    break  # Already changed or ambiguous. Only verify from here.
+                with self.connect() as db:
+                    current = db.execute("SELECT stopped, owned FROM conversations WHERE id=%s",
+                                         (cid,)).fetchone()
+                    if current["stopped"] or current["owned"]:
+                        break
+                    record(db, cid, "system", "No change observed. Retry with original action ID.")
         return self.verify(cid, booking, notify=True)
 
     def verify(self, cid, booking, *, notify):
         try:
-            actual = self.gateway.call(booking.tenant, self.tms.read_booking,
-                                       booking.tenant, booking.ndr_id)
-            verified = actual == booking
+            verified = self.gateway.call(booking.tenant, self.tms.matches, booking)
         except Unavailable:
             verified = False
 

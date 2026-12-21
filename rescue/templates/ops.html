@@ -46,6 +46,7 @@
       <div class="detail-top">
         <div><h2>{{ active.awb }} {{ badge(active) }}</h2><small>{{ reasons[active.reason] }} · {{ active.language|upper }}</small></div>
         <div class="actions">
+        {% if sandbox %}<a href="/chat/{{ active.chat_id }}" target="_blank" rel="noopener noreferrer">Open chat ↗</a>{% endif %}
         {% if active.opt_out_review %}<button data-action="{{ path }}check-stop">Recheck opt-out</button>{% endif %}
         {% if active.phase=='review' %}<button data-action="{{ path }}check">Recheck TMS</button>{% endif %}
         {% if not active.stopped and active.phase not in ('closed','booked','resolved') %}

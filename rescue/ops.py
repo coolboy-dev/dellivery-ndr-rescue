@@ -51,7 +51,7 @@ def dashboard(db, tenant, search, reason):
     metrics["median"] = "—" if seconds is None else (
         "<1m" if seconds < 60 else f"{int(seconds // 60)}m")
     cases = db.execute(
-        """SELECT c.id, c.awb, c.reason, c.language, c.phase, c.stopped, c.owned,
+        """SELECT c.id, c.chat_id, c.awb, c.reason, c.language, c.phase, c.stopped, c.owned,
                   c.kind, c.opened_at, s.verified=false AS opt_out_review,
                   (SELECT max(occurred_at) FROM timeline WHERE conversation_id=c.id) AS updated
            FROM conversations c LEFT JOIN suppressions s USING (tenant, contact_ref)

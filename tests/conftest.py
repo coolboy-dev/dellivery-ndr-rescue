@@ -27,7 +27,7 @@ def database(tmp_path_factory):
 def service(database):
     service = Rescue(database, LocalFake(), clock=lambda: date(2026, 12, 21))
     with service.connect() as db:
-        db.execute("TRUNCATE suppressions, timeline, conversations, ndr_events, feed_progress, tms_budget")
+        db.execute("TRUNCATE sandbox_credentials, suppressions, timeline, conversations, ndr_events, feed_progress, tms_budget")
     return service
 
 
@@ -41,5 +41,8 @@ def client(service, monkeypatch):
 
 @pytest.fixture(autouse=True)
 def offline_only(monkeypatch):
+    for name in ("TMS_MODE", "TMS_API_KEY", "TMS_VAULT_KEY", "POLL_ENABLED", "OPS_TENANT",
+                 "OPS_USER", "OPS_PASSWORD", "DEMO_ENABLED", "POLL_LOCAL_TENANT"):
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.delenv("NDR_MODEL", raising=False)
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)

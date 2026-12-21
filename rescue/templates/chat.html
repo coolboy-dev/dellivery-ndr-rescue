@@ -8,10 +8,10 @@
     {% if demo %}<a class="back" href="/" aria-label="All cases">{{ icon("back") }}</a>{% endif %}
     <div class="avatar">{{ icon('box') }}</div>
     <div><strong>Dellivery</strong><small>Delivery support · {{ case.awb }}</small></div>
-    <span>Demo</span>
+    <span>{{ 'Sandbox' if sandbox else 'Demo' }}</span>
   </header>
   <section class="scroll" data-live="thread" role="log" aria-label="Chat messages">
-    <div class="day">Local simulation · IST</div>
+    <div class="day">{{ 'TMS sandbox' if sandbox else 'Local simulation' }} · IST</div>
     {% for r in rows %}
       <div class="bubble {{ r.actor }}">
         {% if r.actor=='operator' %}<b>Delivery desk</b>{% endif %}

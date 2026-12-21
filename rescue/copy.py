@@ -53,15 +53,15 @@ TEXT = {
         "Parcel wapas bhejein? Confirm karne ke liye haan likhiye.",
         "பார்சலை அனுப்பியவருக்குத் திருப்பி அனுப்பவா? உறுதி செய்ய ஆம் என்று சொல்லுங்கள்."),
     "ask_prepaid": (
-        "Send a prepaid request to the desk? Reply YES to confirm. Never share payment details.",
-        "प्रीपेड अनुरोध टीम को भेजें? हाँ लिखें। भुगतान की जानकारी न भेजें।",
-        "Prepaid request team ko bhejein? Haan likhiye. Payment details mat bhejiye.",
-        "முன்பணம் செலுத்தும் கோரிக்கையை குழுவுக்கு அனுப்பவா? ஆம் எனச் சொல்லுங்கள். பண விவரங்களைப் பகிர வேண்டாம்."),
+        "Switch this parcel to prepaid? Reply YES to confirm. Never share payment details.",
+        "इस पार्सल को प्रीपेड करें? हाँ लिखें। भुगतान की जानकारी न भेजें।",
+        "Prepaid mein switch karein? Haan likhiye. Payment details mat bhejiye.",
+        "முன்பணம் செலுத்தும் முறைக்கு மாற்றவா? ஆம் எனச் சொல்லுங்கள். பண விவரங்களைப் பகிர வேண்டாம்."),
     "prepaid": (
-        "The desk has your prepaid request. No payment has been taken.",
-        "आपका प्रीपेड अनुरोध टीम के पास है। कोई भुगतान नहीं लिया गया है।",
-        "Prepaid request team ke paas hai. Koi payment nahi li gayi.",
-        "உங்கள் கோரிக்கை குழுவிடம் உள்ளது. பணம் எதுவும் பெறப்படவில்லை."),
+        "A prepaid payment link was sent. Payment is still pending.",
+        "प्रीपेड भुगतान का लिंक भेज दिया गया है। भुगतान अभी बाकी है।",
+        "Prepaid link bhej diya hai. Payment abhi pending hai.",
+        "முன்பணம் செலுத்தும் இணைப்பு அனுப்பப்பட்டது. கட்டணம் இன்னும் நிலுவையில் உள்ளது."),
     "reattempt": (
         "Re-attempt booked for {date} {slot} IST.", "दोबारा डिलीवरी {date} {slot} (IST) के लिए तय हुई।",
         "{date} {slot} IST ki delivery book ho gayi.", "{date} {slot} (IST) மீண்டும் டெலிவரி செய்யப் பதிவு செய்யப்பட்டது."),

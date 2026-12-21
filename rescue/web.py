@@ -11,6 +11,7 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field, SecretStr
 
 from .dialogue import Proposal
+from .sandbox import Sandbox
 from .ops import LABELS, REASONS, dashboard, history, operate, status
 
 HERE = Path(__file__).parent
@@ -30,12 +31,11 @@ def browser_post(request: Request):
         raise HTTPException(403, "Browser request required")
 
 
-def mount(app, service, demo):
+def mount(app, service, demo, tenant):
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
     user, password = os.getenv("OPS_USER"), os.getenv("OPS_PASSWORD")
-    tenant = os.getenv("OPS_TENANT")
     desk = bool(user and password and tenant)
-    common = {"demo": demo, "desk": desk}
+    common = {"demo": demo, "desk": desk, "sandbox": isinstance(service.tms, Sandbox)}
 
     def operator(credentials: HTTPBasicCredentials = Depends(basic)):
         valid_user = secrets.compare_digest(credentials.username.encode(), user.encode())

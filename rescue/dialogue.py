@@ -22,7 +22,7 @@ class Proposal:
     def render(self, *, masked=False):
         fields = self.details
         address = "[address]" if masked else ", ".join(
-            fields.get(k, "") for k in ("line1", "landmark", "pincode"))
+            fields[k] for k in ("line1", "landmark", "city", "pincode") if fields.get(k))
         text = say(self.language, self.prompt, address=address, date=self.day,
                    slot=say(self.language, self.slot) if self.slot else "")
         if self.prompt == "no_promise":
@@ -64,6 +64,8 @@ def propose(case, text, today, check_pin):
                 fields.pop("pincode")
                 return Proposal(lang, "pin", kind="address_update", details=fields)
         if all(fields.get(key) for key in ("line1", "landmark", "pincode")):
+            if case["city"]:
+                fields["city"] = case["city"]
             return Proposal(lang, "ask_address_update", "confirm", "address_update",
                             details=fields, warm=warm)
         return Proposal(lang, "address", kind="address_update", details=fields)

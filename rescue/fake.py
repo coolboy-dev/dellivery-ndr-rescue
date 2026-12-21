@@ -7,6 +7,8 @@ from .tms import Booking, Event, RemoteError
 
 
 class LocalFake:
+    preflight = False
+
     tenants = {"local-alpha": "alpha", "local-beta": "beta"}
 
     def __init__(self, demo=False):
@@ -56,8 +58,9 @@ class LocalFake:
         self.check_timeout(timeout)
         return (tenant, contact) in self.opted_out
 
-    def matches(self, action, *, timeout):
-        return self.read_booking(action.tenant, action.ndr_id, timeout=timeout) == action
+    def inspect(self, action, *, timeout):
+        saved = self.read_booking(action.tenant, action.ndr_id, timeout=timeout)
+        return "verified" if saved == action else "review"
 
     def write(self, action, **options):
         method = self.reschedule if action.kind == "reattempt" else self.save

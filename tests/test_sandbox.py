@@ -17,7 +17,7 @@ ROOT = "/api/eval/conversations"
 KEY = "synthetic-eval-credential"
 EVENT = {
     "awb": "CASE-123", "ndr_id": "ndr-123", "status": "open",
-    "reason_code": "CUSTOMER_NOT_REACHABLE",
+    "reason_code": "CUSTOMER_NOT_REACHABLE", "attempted_at": "2026-12-20T07:30:00Z",
     "customer": {"preferred_language": "ta", "phone": "9000000000"},
     "address": {"city": "Bengaluru", "line1": "Private street"},
 }
@@ -131,6 +131,8 @@ def test_retry_only_after_an_unchanged_read_and_never_claim_wrong_booking(sandbo
             assert result.status_code == 200 and "booked" in result.text
         client.post(url, json={"text": "yes"})
     assert len(wire.writes) == (2 if fault == "before" else 1)
+    if fault == "lost":
+        assert len(wire.calls) == 4  # lookup, preflight, write, one reconciliation read
     if fault == "before":
         assert wire.writes[0] == wire.writes[1]
         assert wire.calls[2:5] == ["/v1/shipments/CASE-123/reattempt",
@@ -187,7 +189,9 @@ def test_pagination_and_scope(sandbox, monkeypatch):
     with TestClient(create_app(fresh("unrelated"))) as client:
         assert "CASE-123" not in client.get("/ops", auth=("desk", "test-only")).text
     with TestClient(create_app(service)) as client:
-        assert "Open chat" in client.get("/ops", auth=("desk", "test-only")).text
+        page = client.get("/ops", auth=("desk", "test-only")).text
+        assert "Open chat" in page and "20 Dec · 13:00" in page
+        assert "CASE-123" not in client.get("/").text
 
 
 def test_expired_key_cannot_be_substituted_by_owner_key(sandbox):

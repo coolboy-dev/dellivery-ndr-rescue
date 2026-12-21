@@ -37,7 +37,7 @@ def status(row):
 def dashboard(db, tenant, search, reason):
     metrics = db.execute(
         """WITH shipments AS (
-               SELECT awb, min(opened_at) AS started, min(resolved_at) AS finished,
+               SELECT awb, min(coalesce(attempted_at, opened_at)) AS started, min(resolved_at) AS finished,
                       bool_or(phase='booked') AS booked
                FROM conversations WHERE tenant=%s GROUP BY awb)
            SELECT count(*) AS contacted, count(finished) AS resolved,

@@ -70,10 +70,11 @@ class Rescue:
                 return None
             cid = uuid4()
             created = db.execute(
-                """INSERT INTO conversations (id,tenant,ndr_id,awb,phase,reason,language,contact_ref,remind_at,unread_opening,city)
-                   VALUES (%s,%s,%s,%s,'collect',%s,%s,%s,now()+interval '1 hour',%s,%s)
+                """INSERT INTO conversations (id,tenant,ndr_id,awb,phase,reason,language,contact_ref,remind_at,unread_opening,city,attempted_at)
+                   VALUES (%s,%s,%s,%s,'collect',%s,%s,%s,now()+interval '1 hour',%s,%s,%s)
                    ON CONFLICT (tenant, ndr_id) DO NOTHING""",
-                (cid, tenant, ndr, awb, event["reason"], lang, contact, background, event["city"]),
+                (cid, tenant, ndr, awb, event["reason"], lang, contact, background,
+                 event["city"], event["attempted_at"]),
             )
             if not created.rowcount:
                 prior = db.execute(
@@ -86,7 +87,9 @@ class Rescue:
                                (prior["id"],))
                     return prior["id"], [opening(event["reason"], lang)]
                 return prior["id"], []
-            record(db, cid, "tms", event["reason"])
+            db.execute("""INSERT INTO timeline (conversation_id, actor, detail, occurred_at)
+                          VALUES (%s, 'tms', %s, coalesce(%s, clock_timestamp()))""",
+                       (cid, event["reason"], event["attempted_at"]))
             return cid, reply(db, cid, opening(event["reason"], lang)).messages
 
     def turn(self, cid: UUID, text: str):
@@ -119,7 +122,7 @@ class Rescue:
             if phase == "confirm" and words in YES:
                 if case["kind"] != "reattempt" or eligible(case["delivery_day"], today):
                     booking = build_action(case, uuid4())
-                    if hasattr(self.tms, "can_write") and not self.clear_for_write(booking):
+                    if self.tms.preflight and self.inspect(booking) != "unchanged":
                         # No upstream intent was sent. A fresh human check is needed.
                         db.execute("UPDATE conversations SET phase='handoff' WHERE id=%s", (cid,))
                         record(db, cid, "tms", "Cannot confirm unchanged shipment. Write blocked.")
@@ -151,40 +154,36 @@ class Rescue:
         with self.connect() as db:
             return remind_one(db)
 
-    def clear_for_write(self, action):
+    def inspect(self, action):
         try:
-            return self.gateway.call(action.tenant, self.tms.can_write, action)
+            return self.gateway.call(action.tenant, self.tms.inspect, action)
         except Unavailable:
-            return False
+            return "review"
 
     def write_and_check(self, cid: UUID, booking: Booking):
         for attempt in range(2):
+            transient = False
             try:
                 self.gateway.call(booking.tenant, self.tms.write, booking, write=True,
                                   headers={"Idempotency-Key": str(booking.action_id)})
-                break
             except Unavailable as error:
+                transient = isinstance(error, TransientFailure)
                 with self.connect() as db:
                     record(db, cid, "tms", "No reliable acknowledgement. Checking shipment.")
-                if attempt or not isinstance(error, TransientFailure) or not hasattr(self.tms, "can_write"):
+                if transient:
+                    time.sleep(random.uniform(0.1, 0.3))
+            evidence = self.inspect(booking)
+            if attempt or not transient or evidence != "unchanged":
+                break
+            with self.connect() as db:
+                current = db.execute("SELECT stopped, owned FROM conversations WHERE id=%s",
+                                     (cid,)).fetchone()
+                if current["stopped"] or current["owned"]:
                     break
-                time.sleep(random.uniform(0.1, 0.3))
-                if not self.clear_for_write(booking):
-                    break  # Already changed or ambiguous. Only verify from here.
-                with self.connect() as db:
-                    current = db.execute("SELECT stopped, owned FROM conversations WHERE id=%s",
-                                         (cid,)).fetchone()
-                    if current["stopped"] or current["owned"]:
-                        break
-                    record(db, cid, "system", "No change observed. Retry with original action ID.")
-        return self.verify(cid, booking, notify=True)
+                record(db, cid, "system", "No change observed. Retry with original action ID.")
+        return self.finish(cid, booking, verified=evidence == "verified", notify=True)
 
-    def verify(self, cid, booking, *, notify):
-        try:
-            verified = self.gateway.call(booking.tenant, self.tms.matches, booking)
-        except Unavailable:
-            verified = False
-
+    def finish(self, cid, booking, *, verified, notify):
         with self.connect() as db:
             case = db.execute("SELECT * FROM conversations WHERE id=%s FOR UPDATE",
                               (cid,)).fetchone()
@@ -223,5 +222,6 @@ class Rescue:
             db.execute("""UPDATE conversations SET phase='verifying',
                           check_after=now()+interval '2 minutes' WHERE id=%s""", (cid,))
             record(db, cid, "operator" if operator_case else "system", "Requested read-back")
-        self.verify(cid, build_action(case, case["action_id"]), notify=False)
+        action = build_action(case, case["action_id"])
+        self.finish(cid, action, verified=self.inspect(action) == "verified", notify=False)
         return True

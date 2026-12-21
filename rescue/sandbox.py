@@ -1,6 +1,7 @@
 """Adapter for the official v1.1 test sandbox. No caller-controlled hosts."""
 import hmac
 import re
+from datetime import datetime
 
 import httpx
 import psycopg
@@ -14,6 +15,8 @@ AWB = re.compile(r"[A-Za-z0-9_-]{1,64}")
 
 
 class Sandbox:
+    preflight = True
+
     def __init__(self, dsn, vault_key, *, owner_key=None, transport=None):
         self.dsn = dsn
         self.vault = Fernet(vault_key)
@@ -92,20 +95,29 @@ class Sandbox:
                 raise Unavailable
             phone = customer.get("phone")
             contact = self.alias(tenant + "/" + str(phone)) if phone else awb
+            stamp = datetime.fromisoformat(item["attempted_at"]) if item.get("attempted_at") else None
+            if stamp and not stamp.tzinfo:
+                raise Unavailable
             return Event(item["ndr_id"], awb, item["reason_code"],
                          customer.get("preferred_language") or "en", contact,
-                         item["address"]["city"])
-        except (KeyError, TypeError, AttributeError):
+                         item["address"]["city"], stamp)
+        except (KeyError, TypeError, ValueError, AttributeError):
             raise Unavailable from None
 
     def lookup(self, tenant, awb, key, *, timeout):
         if not AWB.fullmatch(awb):
             return None
-        result = self.request(tenant, "ndr", key=key, params={"awb": awb}, timeout=timeout)
+        try:
+            result = self.request(tenant, "ndr", key=key, params={"awb": awb}, timeout=timeout)
+        except RemoteError as exc:
+            if exc.status in (401, 403, 404):
+                return None
+            raise
         rows = result.get("data")
         if not isinstance(rows, list):
             raise Unavailable
-        if len(rows) != 1 or rows[0].get("awb") != awb or rows[0].get("status") != "open":
+        if (len(rows) != 1 or not isinstance(rows[0], dict) or rows[0].get("awb") != awb
+                or rows[0].get("status") != "open"):
             return None
         event = self.event(tenant, rows[0])
         self.remember(tenant, key)
@@ -158,10 +170,18 @@ class Sandbox:
         self.request(action.tenant, f"shipments/{action.awb}/{endpoint}", body=body,
                      headers=headers, timeout=timeout)
 
-    def can_write(self, action, *, timeout):
-        # Positive evidence that the shipment still has no resolution. An
-        # unreadable state never grants permission to replay.
+    def inspect(self, action, *, timeout):
+        # One read after a timeout can prove success, justify a same-key retry
+        # or leave the result for manual review. Do not spend another rate slot.
         shipment = self.shipment(action.tenant, action.awb, timeout=timeout)
+        if self.unchanged(shipment):
+            return "unchanged"
+        if self.matches(action, shipment):
+            return "verified"
+        return "review"
+
+    @staticmethod
+    def unchanged(shipment):
         events = shipment.get("timeline")
         return (shipment.get("status") == "NDR" and shipment.get("opted_out") is False
                 and shipment.get("payment_mode") == "COD" and "next_attempt" in shipment
@@ -169,8 +189,8 @@ class Sandbox:
                 and bool(events) and all(isinstance(e, dict) and e.get("event") == "DELIVERY_FAILED"
                                          for e in events))
 
-    def matches(self, action, *, timeout):
-        shipment = self.shipment(action.tenant, action.awb, timeout=timeout)
+    @staticmethod
+    def matches(action, shipment):
         history = shipment.get("timeline")
         if not isinstance(history, list) or not all(isinstance(e, dict) for e in history):
             return False

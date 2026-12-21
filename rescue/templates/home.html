@@ -2,6 +2,7 @@
 {% block type %}home{% endblock %}
 {% block content %}
 <main class="launcher">
+  {% if demo %}
   <section><div class="kicker">CUSTOMER CHAT</div><h1>Try a delivery case</h1>
   <p>Choose a sample shipment to open its chat. Each conversation keeps its history.</p></section>
   <section class="panel choices">
@@ -14,5 +15,14 @@
     {% endfor %}
   </section>
   <small>Fictional shipments only. Please leave out real contact and payment details.</small>
+  {% else %}
+  <section>
+    <div class="kicker">DELIVERY SUPPORT</div>
+    <h1>Missed a delivery?</h1>
+    <p>Use the private chat link for your shipment to confirm a new delivery slot, correct the address or request a return.</p>
+    <p>Never share a card number, password or payment PIN in chat.</p>
+    {% if desk %}<p>Desk agents can sign in above, choose a shipment and open its chat.</p>{% endif %}
+  </section>
+  {% endif %}
 </main>
 {% endblock %}

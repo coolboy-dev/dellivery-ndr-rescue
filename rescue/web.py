@@ -18,6 +18,7 @@ HERE = Path(__file__).parent
 templates = Jinja2Templates(directory=HERE / "templates")
 templates.env.globals.update(reasons=REASONS, labels=LABELS)
 templates.env.filters["ist"] = lambda value: value.astimezone(ZoneInfo("Asia/Kolkata")).strftime("%H:%M")
+templates.env.filters["stamp"] = lambda value: value.astimezone(ZoneInfo("Asia/Kolkata")).strftime("%d %b · %H:%M")
 basic = HTTPBasic()
 
 
@@ -47,11 +48,12 @@ def mount(app, service, demo, tenant):
         return templates.TemplateResponse(request, template, {**common, **data},
                                           headers={"Cache-Control": "no-store"})
 
-    if demo:
-        @app.get("/")
-        def home(request: Request):
-            return page(request, "home.html", events=service.tms.events["alpha"])
+    @app.get("/")
+    def home(request: Request):
+        events = service.tms.events["alpha"] if demo else []
+        return page(request, "home.html", events=events)
 
+    if demo:
         @app.post("/demo/{awb}", dependencies=[Depends(browser_post)])
         def demo_chat(awb: str):
             result = service.start(awb, SecretStr("local-alpha"))

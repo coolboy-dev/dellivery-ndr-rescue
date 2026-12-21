@@ -11,7 +11,7 @@
       ('Contacted', metrics.contacted, 'chat', 'Unique shipments'),
       ('Resolved', metrics.resolved, 'check', 'Verified by TMS'),
       ('Booked rescue', metrics.rate, 'box', (metrics.booked|string) ~ ' booked / ' ~ (metrics.contacted|string) ~ ' contacted'),
-      ('Median resolution', metrics.median, 'clock', 'First contact to verified change')] %}
+      ('Median resolution', metrics.median, 'clock', 'Failure to verification' if sandbox else 'First contact to verified change')] %}
     <div><span>{{ icon(symbol) }} {{ name }}</span><strong>{{ number }}</strong><small>{{ note }}</small></div>
     {% endfor %}
   </section>
@@ -59,7 +59,7 @@
         <div class="entry {{ r.actor }}">
           <span class="dot">{{ icon({'bot':'box','customer':'person','operator':'desk','system':'clock','tms':'check'}[r.actor]) }}</span>
           <div><strong>{{ {'bot':'Assistant','customer':'Customer','operator':'Operator','system':'System','tms':'TMS'}[r.actor] }}</strong>
-          <time>{{ r.occurred_at|ist }}</time><p>{{ reasons.get(r.detail, r.detail) }}</p></div>
+          <time>{{ r.occurred_at|stamp }}</time><p>{{ reasons.get(r.detail, r.detail) }}</p></div>
         </div>
       {% endfor %}
       </div>

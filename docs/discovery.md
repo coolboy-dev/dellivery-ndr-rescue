@@ -38,16 +38,15 @@ neither. Wait for actual costs and outcomes before estimating cost per delivery.
 
 Poll for failures. Use web chat in English, Hindi, Hinglish and Tamil.
 Confirm a new slot, complete address with landmark and serviceable pincode,
-or an intended return. Check sandbox support before offering a TMS prepaid
-switch. Allow one reminder, then hand off. Give the desk immediate control.
+or an intended return. Only the TMS sends the prepaid link after consent.
+A link is not payment evidence. Allow one reminder, then hand off. Give the desk immediate control.
 Exclude real messaging, calls, custom payments, brand-specific logic and
 commercial promises.
 
 Duplicate bookings penalise couriers. Persist the decision before sending,
 verify the result and hold ambiguity for ops. Suppress contact on STOP.
-Keep phone numbers and addresses out of AI and application logs. Confirm
-the sandbox read-back contract, actual outcome feed and opt-out scope before
-the pilot.
+Keep phone numbers and addresses out of AI and application logs. Confirm the actual
+outcome feed, idempotency duration and scope of opt-outs before the pilot.
 
-Sources: [pilot v1](https://github.com/neeraj0786/aiopen-r2-datasets/releases/tag/dellivery-v1),
+Based on [pilot v1.1](https://d2ufls9ug2ki79.cloudfront.net/uploaded/1797841775583-dellivery_pack_v1.1.zip),
 client brief, kickoff transcript and both JSONL schemas.

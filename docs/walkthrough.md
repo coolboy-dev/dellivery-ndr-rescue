@@ -2,7 +2,7 @@
 
 Start a fresh `python -m rescue.dev` before the call. Keep the customer page and
 authenticated ops console in adjacent tabs. Have the [test report](evaluation.md)
-and [discovery note](discovery.md) open. Identify the fake at the start. Use
+and [discovery note](discovery.md) open. Identify the demo as a simulation and keep the [sandbox evidence](sandbox.md) handy. Use
 only evidence you can reproduce.
 
 ## 0–2 min · The client problem
@@ -33,12 +33,13 @@ desk has separate credentials. Browser links use a different private UUID.
 ## 6–9 min · Why only one booking
 
 Draw the order on paper. Lock the case → save the confirmed intent → commit →
-send once → read back → tell the customer. The first commit closes the gap where
+send → read back → tell the customer. The first commit closes the gap where
 a crash could lose the decision. A second confirmation sees the verifying phase.
 The local UUID identifies what we intended. Only the TMS can show what it saved.
 
 Show `test_lost_acknowledgement` and `test_recover_after_crash_never_writes`.
-A lost response can mean the courier already received the job. The recovery
+A lost response can mean the courier already received the job. The active turn only retries a transient write when a fresh sandbox read shows
+an unchanged shipment. The same key and payload are reused once. The recovery
 worker reads only, even after a crash before sending. That choice can leave a
 valid request pending manual work. Duplicate courier runs carry the larger risk.
 
@@ -71,7 +72,7 @@ alone can confirm a return.
 
 Use LOCAL-003 to demonstrate takeover. Send a desk message, then resume the
 bot. Earlier proposals cannot be confirmed after release. For LOCAL-004,
-show a prepaid request reaching the desk without collecting credentials.
+show the switch to prepaid after explicit consent. A pending link does not prove payment.
 On a remaining open case, STOP must suppress operator contact and reminders.
 The no-reply timer test avoids waiting two hours.
 
@@ -83,9 +84,10 @@ The no-reply timer test avoids waiting two hours.
 - Show [feed.py](../rescue/feed.py) and [tms.py](../rescue/tms.py).
   Every page and checkpoint commit together. Retry reads briefly with jitter.
   Never infer that a timed-out write failed.
-- The official sandbox docs were inaccessible. Show the fake boundary and
-  the exact lookup, reconciliation and credential questions in the README.
-  The offline benchmark uses known samples. State the 31 prepaid misses.
+- Show the [v1.1 sandbox adapter](../rescue/sandbox.py). The direct AWB query
+  avoids a 40-page cold scan. Check the UUID in the re-attempt event, the date
+  and slot, and the shipment status. An encrypted key survives the second turn.
+  State the 300/300 known-sample result separately from actual sandbox tests.
 
 ## 18–20 min · Week one and scope
 
@@ -97,5 +99,5 @@ RTO below 24%, actual re-attempt success above 70% and median resolution below
 two hours.
 
 Defer real WhatsApp, voice, custom payments, per-brand configuration and
-speculative savings. Finish by naming the next proof required for deployment,
-a confirmed change read back on the owner's real sandbox tenant.
+speculative savings. Finish by naming the next proof required, a confirmed change through the deployed
+URL read back on the owner's sandbox tenant.

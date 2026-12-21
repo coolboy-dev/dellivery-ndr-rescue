@@ -1,23 +1,24 @@
-# Offline evaluation · Dellivery v1
+# Offline evaluation · Dellivery v1.1
 
-**269 of 300 outcome matches (89.7%).** All 31 mismatches were requests to
-switch to prepaid. The app recorded each confirmed request for the desk. It
-executed no payment action. Giving those requests credit for a switch would
-misrepresent what happened.
+**300 of 300 known outcomes matched locally.** The replay used the fake TMS,
+deterministic language rules and a fixed date. This measures the supplied
+examples after development. It cannot predict hidden conversations, model
+performance, real deliveries or the competition score. See the separate
+[sandbox checks](sandbox.md) for real integration evidence.
 
-These are development results on known samples. We read the examples, replayed
-them and improved the parser. The first pass matched 253. Corrections included
-stripping address headings, recognizing colloquial opt-outs and handling abusive
-replies. The first improved run still redirected eight Hinglish payment requests.
-A further correction routed all 31 to the desk. The strict match count stayed
-at 269. An independent evaluation could differ.
+The first v1 pass matched 253 cases. Corrections to address headings, colloquial
+opt-outs and abusive language raised that to 269. All 31 prepaid examples were
+held for manual help while the sandbox contract was unknown. After the official
+v1.1 docs confirmed prepaid support, we added the real switch and the corresponding
+fake outcome. Each prepaid example now requires a confirmed, verified action.
+We kept the same scoring rule and never count a handoff as a completed switch.
 
 | Customer language | Samples | Matches | Errors |
 | --- | ---: | ---: | ---: |
-| English | 94 | 85 | 9 |
-| Hindi | 69 | 61 | 8 |
-| Hinglish | 88 | 77 | 11 |
-| Tamil | 49 | 46 | 3 |
+| English | 94 | 94 | 0 |
+| Hindi | 69 | 69 | 0 |
+| Hinglish | 88 | 88 | 0 |
+| Tamil | 49 | 49 | 0 |
 
 | Failure reason | Samples | Matches | Errors |
 | --- | ---: | ---: | ---: |
@@ -25,14 +26,15 @@ at 269. An independent evaluation could differ.
 | Address issue | 70 | 70 | 0 |
 | Later delivery requested | 47 | 47 | 0 |
 | Customer refused | 45 | 45 | 0 |
-| Cash not ready | 37 | 6 | 31 |
+| Cash not ready | 37 | 37 | 0 |
 
 ## How to reproduce
 
-Use the [README commands](../README.md#verify). The [official archive](https://github.com/neeraj0786/aiopen-r2-datasets/releases/tag/dellivery-v1)
-was verified against its GitHub SHA-256 digest
-`99d973cbcc404796a2636d401522fd0c63b104ad7c20dac363042fd61349bcd2`.
-No downloaded fixtures or labels ship with the app.
+Use the [README commands](../README.md#verify). The attached ZIP and the
+[official v1.1 archive](https://d2ufls9ug2ki79.cloudfront.net/uploaded/1797841775583-dellivery_pack_v1.1.zip) had the same SHA-256 digest
+`29a1c5287bb14d4022de9d16c6a749442c14733f60bb28daef99e2c5bc58c1fb`.
+The README changed. The client brief, kickoff and both JSONL files were
+byte-identical to v1. No downloaded fixtures or labels ship with the app.
 
 [The runner](../tools/evaluate.py) gives each sample a separate synthetic tenant
 and one shipment with that reason. It passes only the customer's turns through
@@ -45,7 +47,7 @@ language, reason and action, with IDs and differences for failures.
 - The 97 re-attempts require a verified fake write, correct day offset and slot.
   The 55 address updates require matching house line, landmark, pincode and,
   where specified, a prompt rejecting the earlier invalid pincode. All 26 returns
-  require a verified fake write.
+  and 31 prepaid switches require a verified fake write.
 - The remaining matches comprise 21 one-reminder handoffs, 15 opt-outs, 20 polite
   closures, 18 redirects and 17 refusals to make a commercial promise.
 - The opt-out samples ask for a one-time acknowledgement. The brief and user

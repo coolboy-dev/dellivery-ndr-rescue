@@ -2,10 +2,9 @@
 
 Recover failed cash-on-delivery shipments through a web chat and an operations desk.
 
-**Local simulation only.** The app uses a synthetic TMS and PostgreSQL. The
-[official sandbox documentation](https://d1koyi9gmfyw6w.cloudfront.net/) could
-not be reached from this workspace. No sandbox adapter, live tenant or live
-deployment has been verified. Never put a real TMS key into this version.
+**The v1.1 sandbox adapter is connected and tested locally.** The disposable
+demo uses a fake. No public deployment has been made. See the
+[contract and sandbox evidence](docs/sandbox.md) for verified results and gaps.
 
 [Discovery and measurement](docs/discovery.md) · [20-minute walkthrough](docs/walkthrough.md) · [Offline evidence](docs/evaluation.md)
 
@@ -41,9 +40,9 @@ to loopback. Ctrl+C stops it and removes the disposable database.
    four seconds. Expect one verified booking among five contacted AWBs, or 20%.
 4. For LOCAL-002 try `Flat 7, Lake Road, near Clock Tower, pincode 12345`, then
    `560001` and `yes`. The mock rejects malformed codes and deliberately
-   rejects 999999 to demonstrate an unserved six-digit code. Actual serviceability
-   is unknown. Do not enter real addresses.
-5. Try a return, an online payment request or STOP on other cases. STOP is silent
+   rejects 999999 to demonstrate an unserved six-digit code. Sandbox mode calls the official
+   serviceability endpoint. Do not enter real addresses.
+5. Try a return, a prepaid switch or STOP on other cases. STOP is silent
    and persists across the contact's cases. Restart the demo for fresh cases.
 
 ### Exact evaluator hooks
@@ -67,23 +66,45 @@ curl -sS "$base/$cid/messages" -H 'Content-Type: application/json' \
 
 The first POST returns `{"conversation_id":"…","messages":[{"text":"…"}]}`.
 The second route returns only `{"messages":[{"text":"…"}]}`. Silent turns
-return an empty array. Duplicate starts reuse the ID without a new greeting.
+return an empty array. Duplicate open cases reuse the ID without a new greeting.
 An unverified write returns HTTP 409 and no success claim. A temporarily blocked
 lookup returns 503. Those two status choices are local policy. Unknown cases
 return 404 and malformed input returns a sanitized 422.
 
-### Persistent local setup
+### Connect your own sandbox tenant
 
-With an empty dedicated PostgreSQL database, install `requirements.txt`, set
-`DATABASE_URL` securely in the shell and run the following. Use one worker because
-the fake's upstream state lives in memory. Cases and timers survive a restart.
-If fake upstream evidence disappears, reconciliation holds for review.
+Use a dedicated empty PostgreSQL database, Python 3.12 and
+`python -m pip install -r requirements.txt`. Supply DATABASE_URL and secrets via
+the process environment or a secret manager. No secret belongs in Git, URLs
+or shared command output. Use a separate database from the demo.
+
+Get a test key from the [official sandbox](https://d2fx6o52qv8n2b.cloudfront.net/).
+The sandbox supports `POST /v1/sandbox/tenants` with a JSON name. Use only your
+own tenant for manual testing. Keep the vault key stable across restarts and
+all workers. To generate it once into a private local file, run
+
+```sh
+mkdir -p .local
+chmod 700 .local
+(umask 077; set -C; python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())' > .local/vault.key)
+export TMS_VAULT_KEY="$(cat .local/vault.key)"
+```
+
+After securely setting DATABASE_URL, TMS_API_KEY, OPS_USER and OPS_PASSWORD,
+run from the repo root. Enable POLL_ENABLED only to ingest the owner's open
+events. The evaluator uses direct lookup independently.
 
 ```sh
 python -m rescue.migrate
-TMS_MODE=local-fake EVAL_ENABLED=true DEMO_ENABLED=true \
+TMS_MODE=sandbox EVAL_ENABLED=true DEMO_ENABLED=false POLL_ENABLED=true \
   uvicorn rescue.api:create_app --factory --host 127.0.0.1 --port 3000 --no-access-log
 ```
+
+Open `/ops`, select a case, then **Open chat** for its private customer link.
+If the desk is not needed, omit the owner credentials and disable polling.
+The evaluator must still supply its own key in the start body. On a hosted
+service, use the platform's port and HTTPS, disable access/body logging and
+keep private chat URLs out of analytics.
 
 The migration command runs [numbered SQL files](migrations/) in order and tracks
 applied names. For earlier manually migrated development databases, use a new
@@ -93,10 +114,14 @@ shared database. The app does not load dotenv files.
 | Environment variable | Purpose |
 | --- | --- |
 | DATABASE_URL | PostgreSQL DSN, required outside the disposable demo |
-| TMS_MODE | Only `local-fake` is implemented. Other values fail startup when routes are active. |
+| TMS_MODE | `sandbox` for the official host or `local-fake` for isolated simulation. |
 | EVAL_ENABLED | Enables both evaluator POSTs, off by default |
 | DEMO_ENABLED | Exposes local synthetic scenario picker and additional fictional shipments. Keep off for any public deployment. |
-| OPS_USER, OPS_PASSWORD, OPS_TENANT | Set all three for the desk. HTTP Basic is separate from eval. Use a strong password and HTTPS outside loopback. Synthetic tenants are alpha and beta. |
+| TMS_VAULT_KEY | Required in sandbox mode. A stable Fernet key for server-side credential protection. |
+| TMS_API_KEY | Owner test tenant for the desk and optional poller. Never a fallback for another evaluator key. |
+| POLL_ENABLED | When true, poll the owner sandbox every five seconds. Off by default. |
+| OPS_USER, OPS_PASSWORD | Separate HTTP Basic login for the configured tenant. Keep strong credentials private. |
+| OPS_TENANT | Local fake only, alpha or beta. In sandbox mode the owner key determines scope. |
 | POLL_LOCAL_TENANT | Optional alpha or beta. Poll a page every five seconds when the app is active. Without this flag, evaluator lookup polls on demand. |
 | NDR_MODEL, OPENAI_API_KEY | Optional model with Chat Completions JSON Schema support. Both are required for outbound calls. Leave unset for deterministic local mode. |
 
@@ -123,51 +148,46 @@ It prompts for the local desk password, changes only synthetic cases and saves
 screenshots under .local. If Chromium is missing, install it with
 `python -m playwright install chromium` after installing the Playwright Python package.
 
-## Integration boundary
+## Mandatory features and evidence
 
-The [official pack](https://github.com/neeraj0786/aiopen-r2-datasets/releases/tag/dellivery-v1)
-names `POST /v1/sandbox/tenants` for key creation. Kickoff describes 50 events
-per page, 30 calls/minute/key, unreliable webhooks, transient 500s,
-`Idempotency-Key` deduplication, pincode checks, opt-out and TMS-issued payment
-links. These are the available facts. Synthetic offsets, read-back fields,
-PIN rules and action names in [the fake](rescue/fake.py) are local assumptions.
+| Rubric | Code | Checks |
+| --- | --- | --- |
+| M1 Discovery | [Two-page note](docs/discovery.md) | Baselines, denominators, scope and unknowns |
+| M2 Integration | [Adapter](rescue/sandbox.py), [limiter](rescue/tms.py), [feed](rescue/feed.py) | [HTTP contract](tests/test_sandbox.py) and [reliability](tests/test_reliability.py) |
+| M3 Agent | [Dialogue](rescue/dialogue.py), [language](rescue/understand.py), [contact](rescue/contact.py) | [Four languages, changes of mind, PIN and reminder](tests/test_conversation.py) |
+| M4 Write-back | [Orchestration](rescue/service.py), [timeline](rescue/ops.py) | [Exact routes and lost response](tests/test_slice.py) |
+| M5 Ops | [Web routes](rescue/web.py), [views](rescue/templates/) | [Filters, metrics, takeover and isolation](tests/test_web.py) |
+| M6 Safety | [Filtered model input](rescue/model.py), [opt-out](rescue/contact.py) | No free-form payment flow, no commercial promises, silent STOP |
 
-- [Feed](rescue/feed.py) commits the page and its checkpoint atomically. Unique
-  tenant/NDR IDs prevent duplicate ingestion. The demo seed assumes one NDR
-  per AWB. Confirm selection semantics for repeated attempts before connecting.
-- [Gateway](rescue/tms.py) counts every attempt against one PostgreSQL rolling
-  budget per synthetic tenant, one key each. Reads have up to three tries,
-  jitter, a two-second retry window and a three-second per-attempt timeout.
-  Retry-After blocks all calls for the tenant. A cold 40-page scan can exceed
-  the limit and return 503. Direct AWB lookup support is an important unknown.
-- A confirmed intent commits first. Its UUID is the idempotency key. The service
-  sends at most one write and checks the result against the original action.
-  Unknown results go to the desk. A two-minute lease enables read-only recovery
-  of interrupted work. The operator's recheck also only reads.
-- The local app resolves synthetic keys immediately to tenant aliases. No real
-  credential vault is wired up. Keep browser capability URLs and conversation
-  IDs private. Disable HTTP access logs and body capture. Limit retention of
-  operator history and pending address data before handling real customers.
-- One reminder after one hour, then handoff after another hour, are local
-  defaults. A reply, STOP, closure or takeover cancels it. Prepaid creates a
-  desk request only. There is no payment collection or payment link.
+Each key has a distinct rate budget of 30 calls per rolling minute, shared
+through PostgreSQL. Reads have at most three attempts with jitter, a two-second
+retry window and a three-second transport timeout per attempt. Retry-After can
+pause the whole tenant past a turn's deadline. A blocked lookup returns 503.
+An unverified action goes to review. See [reconciliation](docs/sandbox.md).
 
-## Live smoke checklist · outstanding
+A successful evaluator lookup stores only encrypted credentials with a 24-hour
+lifetime renewed by a new valid lookup. Expired entries are rejected immediately
+and removed by maintenance. Owner credentials come from environment configuration.
+Use the same vault key for the lifetime of the database. Changing it changes
+tenant identifiers and requires a migration plan.
 
-- [ ] Confirm the current official host, authentication, AWB lookup, pagination,
-      endpoint payloads, success evidence, opt-out scope, idempotency lifetime
-      and read-after-write guarantees. Use only the owner's sandbox tenant.
-- [ ] Implement the documented adapter and encrypted server-side credential
-      retention for evaluator turns. Scope every access to its tenant and clear
-      secrets on expiry. Keep the fake and public demo picker disabled.
-- [ ] After explicit owner approval, use a public repository created after
-      unlock and an HTTPS deployment with persistent PostgreSQL. Check the
-      required flag, migrations, worker, HTTPS desk auth and redaction.
-- [ ] From a signed-out client, start one real test AWB, propose and change a slot.
-      Inspect TMS before confirmation. Confirm once and independently read the
-      saved action, date and slot. Match both JSON envelopes and desk history.
-- [ ] Verify the four languages, bad PIN then correction, refusal, prepaid limits,
-      silent STOP, single reminder and human takeover. Check tenant isolation.
-      Exercise timeout, 429, 500 and lost-response faults only against the fake.
-- [ ] Verify the live link and mandatory features before the owner submits by
+Local policy schedules one reminder after an hour and desk handoff after a
+second silent hour. Any reply, STOP, closure or takeover cancels the timer.
+The desk counts unique contacted shipments. Verified actions include return,
+address correction, booking and prepaid link initiation. Booked rescue percentage
+counts only bookings divided by contacted AWBs. No delivery scans are inferred.
+
+## Live smoke checklist · outstanding until deployment
+
+- [ ] After owner approval, create the public GitHub repo after brief unlock,
+      publish only tracked source and configure a single HTTPS service and database.
+- [ ] Run migrations, set the sandbox and evaluator flags, disable the demo,
+      configure secrets and check that the authenticated desk is tenant-scoped.
+- [ ] Use a fresh sandbox AWB from the owner's test key. Start without login or
+      extra headers, change a slot, inspect TMS before confirmation, confirm once
+      and verify exactly one matching event and the correct next attempt.
+- [ ] Compare the deployed browser and evaluator histories. Exercise PIN
+      correction, four languages, takeover, one reminder, opt-out, RTO and
+      prepaid pending status. Simulate network failures only in local tests.
+- [ ] Check the public link and all M1–M6 evidence before the owner submits by
       **27 December 2026, 11:59 p.m. IST**. A local pass earns no live proof.

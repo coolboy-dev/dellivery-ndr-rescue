@@ -1,129 +1,173 @@
 # Dellivery NDR Rescue
 
-**Milestone 2 · local simulation only.** English, one unreachable COD case,
-one confirmed re-attempt. The TMS is an in-memory fake. Never enter real
-keys or customer data. No live lookup, payment action, or write is wired up.
+Recover failed cash-on-delivery shipments through a web chat and an operations desk.
 
-## Reproduce
+**Local simulation only.** The app uses a synthetic TMS and PostgreSQL. The
+[official sandbox documentation](https://d1koyi9gmfyw6w.cloudfront.net/) could
+not be reached from this workspace. No sandbox adapter, live tenant or live
+deployment has been verified. Never put a real TMS key into this version.
 
-From this directory on Linux with Python 3.12, as a non-root user, run
+[Discovery and measurement](docs/discovery.md) · [20-minute walkthrough](docs/walkthrough.md) · [Offline evidence](docs/evaluation.md)
+
+[Mobile chat screenshot](docs/screens/customer.png) · [Ops console screenshot](docs/screens/desk.png)
+
+## Run the local demo
+
+Tested on Linux x86-64 with Python 3.12 as a non-root user. Commands start in the
+repository root. The dev-only pgserver wheel runs disposable PostgreSQL on a
+local Unix socket. It needs no database credentials.
 
 ```sh
 python -m venv .venv
 source .venv/bin/activate
 python -m pip install -r requirements-dev.txt
-mkdir -p .local && chmod 700 .local
-XDG_RUNTIME_DIR="$PWD/.local" TMPDIR="$PWD/.local" python -m pytest -q
+mkdir -p .local
+chmod 700 .local
+export XDG_RUNTIME_DIR="$PWD/.local" TMPDIR="$PWD/.local"
+python -m rescue.dev
 ```
 
-Tests use pgserver to run disposable PostgreSQL over a Unix socket, apply
-[both migrations](migrations/) and exercise FastAPI in process.
-They never use your DATABASE_URL. The [contract test](tests/test_slice.py)
-shows both JSON responses and checks the timeline from another connection.
+Choose a temporary password at the prompt. The demo enables local chat, desk and
+evaluator, opens five synthetic cases and disables external model calls. It binds
+to loopback. Ctrl+C stops it and removes the disposable database.
 
-For a separate offline test, download and unzip the pilot pack outside this
-repo and point `PILOT_EVENTS_PATH` at its `ndr_events.jsonl`. The test takes
-about 61 seconds. It consumes only NDR ID, AWB and reason.
+1. Open [customer chat](http://127.0.0.1:3000/) and choose **Customer unreachable**.
+   Send `tomorrow morning`, or `day after tomorrow morning` if tomorrow is Sunday.
+   Check that the bot repeats an absolute date and asks before booking.
+2. In [ops](http://127.0.0.1:3000/ops) sign in as `desk` with the temporary
+   password. Select LOCAL-001, take over and send a desk reply. The customer's
+   next message appears without a bot response.
+3. Resume the bot. Send a fresh slot and then `yes`. The console updates every
+   four seconds. Expect one verified booking among five contacted AWBs, or 20%.
+4. For LOCAL-002 try `Flat 7, Lake Road, near Clock Tower, pincode 12345`, then
+   `560001` and `yes`. The mock rejects malformed codes and deliberately
+   rejects 999999 to demonstrate an unserved six-digit code. Actual serviceability
+   is unknown. Do not enter real addresses.
+5. Try a return, an online payment request or STOP on other cases. STOP is silent
+   and persists across the contact's cases. Restart the demo for fresh cases.
+
+### Exact evaluator hooks
+
+Both are gated by `EVAL_ENABLED=true`. They accept JSON without cookies, browser
+headers or ops authentication. Use the independent synthetic tenant below to
+avoid cases modified in the demo. The customer page and evaluator call the same
+[orchestrator](rescue/service.py).
 
 ```sh
-PILOT_EVENTS_PATH=/path/to/ndr_events.jsonl python -m pytest -q tests/pilot_feed.py
+base=http://127.0.0.1:3000/api/eval/conversations
+curl -sS "$base" -H 'Content-Type: application/json' \
+  -d '{"awb":"LOCAL-001","tms_api_key":"local-beta"}'
+# Copy the returned conversation_id into cid. Choose a non-Sunday slot.
+cid=REPLACE_ME
+curl -sS "$base/$cid/messages" -H 'Content-Type: application/json' \
+  -d '{"text":"tomorrow afternoon"}'
+curl -sS "$base/$cid/messages" -H 'Content-Type: application/json' \
+  -d '{"text":"yes"}'
 ```
 
-For an optional local session, set DATABASE_URL in your shell to an empty
-development PostgreSQL database. Apply both migrations once and run one worker.
-For an existing milestone 1 database apply **only** 002_reliability.sql.
+The first POST returns `{"conversation_id":"…","messages":[{"text":"…"}]}`.
+The second route returns only `{"messages":[{"text":"…"}]}`. Silent turns
+return an empty array. Duplicate starts reuse the ID without a new greeting.
+An unverified write returns HTTP 409 and no success claim. A temporarily blocked
+lookup returns 503. Those two status choices are local policy. Unknown cases
+return 404 and malformed input returns a sanitized 422.
+
+### Persistent local setup
+
+With an empty dedicated PostgreSQL database, install `requirements.txt`, set
+`DATABASE_URL` securely in the shell and run the following. Use one worker because
+the fake's upstream state lives in memory. Cases and timers survive a restart.
+If fake upstream evidence disappears, reconciliation holds for review.
 
 ```sh
-python - <<'PY'
-import os
-from pathlib import Path
-import psycopg
-with psycopg.connect(os.environ["DATABASE_URL"]) as db:
-    for migration in sorted(Path("migrations").glob("*.sql")):
-        db.execute(migration.read_text())
-PY
-EVAL_ENABLED=true TMS_MODE=local-fake uvicorn rescue.api:create_app --factory --host 127.0.0.1 --port 3000 --no-access-log
+python -m rescue.migrate
+TMS_MODE=local-fake EVAL_ENABLED=true DEMO_ENABLED=true \
+  uvicorn rescue.api:create_app --factory --host 127.0.0.1 --port 3000 --no-access-log
 ```
 
-Use the local FastAPI docs at `http://127.0.0.1:3000/docs`. With the evaluator
-flag off, neither POST route is registered.
+The migration command runs [numbered SQL files](migrations/) in order and tracks
+applied names. For earlier manually migrated development databases, use a new
+empty database or apply only the remaining SQL files manually. Never reset a
+shared database. The app does not load dotenv files.
 
-1. POST `/api/eval/conversations` with `{"awb":"LOCAL-001","tms_api_key":"local-alpha"}`.
-2. POST `/api/eval/conversations/{id}/messages` using the returned ID and
-   `{"text":"YYYY-MM-DD afternoon"}`. Substitute a date from today to three
-   days ahead in India, excluding Sundays. The bot repeats the date and slot.
-3. Send `{"text":"yes"}` to the same route. Check for a verified booking and
-   inspect `SELECT * FROM timeline ORDER BY seq` in your local database.
+| Environment variable | Purpose |
+| --- | --- |
+| DATABASE_URL | PostgreSQL DSN, required outside the disposable demo |
+| TMS_MODE | Only `local-fake` is implemented. Other values fail startup when routes are active. |
+| EVAL_ENABLED | Enables both evaluator POSTs, off by default |
+| DEMO_ENABLED | Exposes local synthetic scenario picker and additional fictional shipments. Keep off for any public deployment. |
+| OPS_USER, OPS_PASSWORD, OPS_TENANT | Set all three for the desk. HTTP Basic is separate from eval. Use a strong password and HTTPS outside loopback. Synthetic tenants are alpha and beta. |
+| POLL_LOCAL_TENANT | Optional alpha or beta. Poll a page every five seconds when the app is active. Without this flag, evaluator lookup polls on demand. |
+| NDR_MODEL, OPENAI_API_KEY | Optional model with Chat Completions JSON Schema support. Both are required for outbound calls. Leave unset for deterministic local mode. |
 
-Use `local-beta` for a separate tenant. Reopening the same case returns its
-existing ID without sending a second opening. PostgreSQL persists the case,
-but restarting the app clears the fake's bookings. Use a fresh database for
-a clean replay. Treat conversation IDs as private because the second route
-has no login. The fake maps synthetic keys to tenant names immediately.
-A real server-side credential store remains to be designed.
+The optional [model adapter](rescue/model.py) sends only allowlisted delivery words.
+It can suggest language, topic, slot and an approved tone. The server parses
+address fields locally and controls confirmation, validation and side effects.
+The model call was tested with a stub only. Unknown words can be lost during
+filtering. No external model call is needed for tests.
 
-## How to review reliability
+### Verify
 
-1. [Feed](rescue/feed.py) checks the local key's tenant via the service,
-   then finds an event in that tenant's indexed feed or polls on demand.
-   A page and its next token commit together. Duplicate NDR IDs are ignored
-   within a tenant. The fake uses 50 rows per page and synthetic offsets.
-   Optionally set `POLL_LOCAL_TENANT=alpha` or `beta` to fetch a page every
-   five seconds while the evaluator is enabled. Polling indexes events only.
-2. [Call policy](rescue/tms.py) locks one PostgreSQL budget row per synthetic
-   tenant (one key each). All attempts count toward 30 in a rolling minute.
-   Reads get at most three tries with jitter, a three-second transport timeout
-   per attempt and a two-second retry window. The fake simulates timeouts.
-   Retry-After in seconds or HTTP-date form pauses that tenant across workers.
-   A blocked lookup returns 503. Later calls resume from the saved page.
-   A cold 2,000-event scan needs 40 calls. Confirm direct lookup support
-   before relying on cold scans for the evaluator.
-3. [Confirmation](rescue/service.py) locks the conversation, commits the slot
-   and action UUID, then sends one write with that UUID as Idempotency-Key.
-   A lost response still requires a matching read. Failure to verify, including
-   throttling, leaves a review case. Check `SELECT id, action_id FROM
-   conversations WHERE phase='review'` in the development database.
-4. [Job loop](rescue/api.py) checks for work every five seconds in the service.
-   A two-minute lease lets an interrupted intent become eligible for read-back.
-   Recovery never sends a write or chat. The internal operator recheck also
-   reads only, logs the operator event and has no public route. The operator
-   UI and auth are future work. Restarting the whole fake loses its upstream
-   state, so missing evidence goes to review even if a local intent exists.
+```sh
+python -m pip check
+python -m pytest -q
+# Unzip the official pilot pack outside the repository first.
+export PILOT_DIR=/absolute/path/to/unpacked-pilot
+PILOT_EVENTS_PATH="$PILOT_DIR/ndr_events.jsonl" python -m pytest -q tests/pilot_feed.py
+python -m tools.evaluate "$PILOT_DIR/sample_conversations.jsonl" > .local/results.json
+```
 
-The [failure tests](tests/test_reliability.py) exercise page resumption,
-a shared limit across service instances, parallel confirmations, throttling,
-lost acknowledgements and process interruption before and after a write.
+For optional end-to-end UI checks, use a fresh running local demo. In another
+terminal with Playwright and Chromium installed, run `python -m tools.browser_smoke`.
+It prompts for the local desk password, changes only synthetic cases and saves
+screenshots under .local. If Chromium is missing, install it with
+`python -m playwright install chromium` after installing the Playwright Python package.
 
-## Review checklist
+## Integration boundary
 
-These are working labels based on the requested features. Live proof is outstanding.
+The [official pack](https://github.com/neeraj0786/aiopen-r2-datasets/releases/tag/dellivery-v1)
+names `POST /v1/sandbox/tenants` for key creation. Kickoff describes 50 events
+per page, 30 calls/minute/key, unreliable webhooks, transient 500s,
+`Idempotency-Key` deduplication, pincode checks, opt-out and TMS-issued payment
+links. These are the available facts. Synthetic offsets, read-back fields,
+PIN rules and action names in [the fake](rescue/fake.py) are local assumptions.
 
-| ID | Module | Proof to capture |
-| --- | --- | --- |
-| M1 | TMS ingestion | Correct tenant and AWB, no gaps or duplicates across pages |
-| M2 | Chat | Reason-specific openings and four-language turns |
-| M3 | Resolution | Corrected details, serviceable pincode and explicit confirmation before mutation |
-| M4 | Write-back | Exactly one matching booking after a lost response, uncertain results held for review |
-| M5 | Contact controls | One reminder at most, no bot contact after STOP or takeover |
-| M6 | Ops | Replay the timeline, take over and distinguish bookings from actual deliveries |
+- [Feed](rescue/feed.py) commits the page and its checkpoint atomically. Unique
+  tenant/NDR IDs prevent duplicate ingestion. The demo seed assumes one NDR
+  per AWB. Confirm selection semantics for repeated attempts before connecting.
+- [Gateway](rescue/tms.py) counts every attempt against one PostgreSQL rolling
+  budget per synthetic tenant, one key each. Reads have up to three tries,
+  jitter, a two-second retry window and a three-second per-attempt timeout.
+  Retry-After blocks all calls for the tenant. A cold 40-page scan can exceed
+  the limit and return 503. Direct AWB lookup support is an important unknown.
+- A confirmed intent commits first. Its UUID is the idempotency key. The service
+  sends at most one write and checks the result against the original action.
+  Unknown results go to the desk. A two-minute lease enables read-only recovery
+  of interrupted work. The operator's recheck also only reads.
+- The local app resolves synthetic keys immediately to tenant aliases. No real
+  credential vault is wired up. Keep browser capability URLs and conversation
+  IDs private. Disable HTTP access logs and body capture. Limit retention of
+  operator history and pending address data before handling real customers.
+- One reminder after one hour, then handoff after another hour, are local
+  defaults. A reply, STOP, closure or takeover cancels it. Prepaid creates a
+  desk request only. There is no payment collection or payment link.
 
-## What the sources establish
+## Live smoke checklist · outstanding
 
-The [pilot pack](https://github.com/neeraj0786/aiopen-r2-datasets/releases/tag/dellivery-v1)
-README names POST `/v1/sandbox/tenants` for key creation. We have not called it.
-Kickoff describes a paginated NDR feed (50 per page), unreliable webhooks,
-30 requests/minute/key, occasional 500s and deduplication with
-`Idempotency-Key`. It also describes pincode validation, opt-out and
-TMS-issued payment links. Client workflows include a re-attempt, corrected
-address with landmark, prepaid request and confirmed RTO. Sample labels are
-offline examples only. The pack supplies no wire contract for those actions.
-
-The [sandbox docs](https://d1koyi9gmfyw6w.cloudfront.net/) were blocked by
-the workspace proxy. Confirm authentication, AWB lookup, page traversal,
-payloads and response fields, key scope and retention, and a way to identify
-the committed action after a timeout. The fake compares every booking field
-including a local UUID. Whether the sandbox exposes equivalent evidence is
-unknown. HTTP 409 with a held message is a provisional local choice for an
-unverified write. The slice never replays it.
-
-See [discovery](docs/discovery.md) for users, measurement and boundaries.
+- [ ] Confirm the current official host, authentication, AWB lookup, pagination,
+      endpoint payloads, success evidence, opt-out scope, idempotency lifetime
+      and read-after-write guarantees. Use only the owner's sandbox tenant.
+- [ ] Implement the documented adapter and encrypted server-side credential
+      retention for evaluator turns. Scope every access to its tenant and clear
+      secrets on expiry. Keep the fake and public demo picker disabled.
+- [ ] After explicit owner approval, use a public repository created after
+      unlock and an HTTPS deployment with persistent PostgreSQL. Check the
+      required flag, migrations, worker, HTTPS desk auth and redaction.
+- [ ] From a signed-out client, start one real test AWB, propose and change a slot.
+      Inspect TMS before confirmation. Confirm once and independently read the
+      saved action, date and slot. Match both JSON envelopes and desk history.
+- [ ] Verify the four languages, bad PIN then correction, refusal, prepaid limits,
+      silent STOP, single reminder and human takeover. Check tenant isolation.
+      Exercise timeout, 429, 500 and lost-response faults only against the fake.
+- [ ] Verify the live link and mandatory features before the owner submits by
+      **27 December 2026, 11:59 p.m. IST**. A local pass earns no live proof.

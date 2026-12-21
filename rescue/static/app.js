@@ -53,6 +53,11 @@ async function post(url, text = '', form = null) {
       location.assign('/chat/' + result.chat_id);
       return;
     }
+    if (url.startsWith('/ops/')) {
+      const selected = new URL(location.href);
+      selected.searchParams.set('case', url.split('/')[2]);
+      history.replaceState(null, '', selected);
+    }
     if (form) form.reset();
     await refresh();
     bottom();

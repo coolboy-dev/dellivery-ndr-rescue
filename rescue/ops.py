@@ -3,7 +3,7 @@ import re
 
 from fastapi import HTTPException
 
-from .contact import record
+from .contact import record, verify_stop
 from .understand import PRIVATE, PROMISE
 
 REASONS = {
@@ -34,7 +34,7 @@ def status(row):
     return row["phase"]
 
 
-def dashboard(db, tenant, queue, search, reason):
+def dashboard(db, tenant, search, reason):
     metrics = db.execute(
         """WITH shipments AS (
                SELECT awb, min(opened_at) AS started, min(resolved_at) AS finished,
@@ -64,7 +64,7 @@ def dashboard(db, tenant, queue, search, reason):
             "booked": "resolved", "resolved": "resolved", "review": "desk", "handoff": "desk",
             "owned": "desk", "opt_out_review": "desk", "closed": "closed", "stopped": "closed"
         }.get(row["status"], "active")
-    return metrics, [c for c in cases if queue == "all" or c["queue"] == queue]
+    return metrics, cases
 
 
 def history(db, cid, *, customer=False):
@@ -83,6 +83,15 @@ def operate(service, tenant, cid, action, text):
                           (cid, tenant)).fetchone()
         if not case:
             raise HTTPException(404, "Unknown case")
+        if action == "check-stop" and case["stopped"]:
+            intent = db.execute("""SELECT action_id FROM suppressions
+                                   WHERE tenant=%s AND contact_ref=%s AND NOT verified""",
+                                (tenant, case["contact_ref"])).fetchone()
+            if intent:
+                record(db, cid, "operator", "Requested opt-out read-back")
+                db.commit()
+                verify_stop(service, case, intent)
+            return
         if action == "check" and case["phase"] == "review":
             db.commit()
             service.recover_one(operator_case=cid)

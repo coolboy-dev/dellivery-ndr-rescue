@@ -96,8 +96,10 @@ def mount(app, service, demo):
     @app.get("/ops", dependencies=[Depends(operator)])
     def ops(request: Request, case: UUID | None = None, q: str = "", queue: str = "all", reason: str = ""):
         with service.connect() as db:
-            metrics, cases = dashboard(db, tenant, queue, q[:64], reason)
-            active = next((c for c in cases if c["id"] == case), None)
+            metrics, found = dashboard(db, tenant, q[:64], reason)
+            cases = [c for c in found if queue == "all" or c["queue"] == queue]
+            # A takeover moves the case out of Active while the agent is typing.
+            active = next((c for c in found if c["id"] == case), None)
             if not case and cases:
                 active = cases[0]
             rows = history(db, active["id"]) if active else []

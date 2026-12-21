@@ -90,9 +90,32 @@ def test_ops_counts_verified_rto_as_resolution_only(web, service):
     send(web, chat, "tomorrow morning")
     send(web, chat, "yes")
     with service.connect() as db:
-        metrics, cases = dashboard(db, "alpha", "resolved", "oth", "CUSTOMER_REFUSED")
+        metrics, cases = dashboard(db, "alpha", "oth", "CUSTOMER_REFUSED")
         assert metrics["contacted"] == metrics["resolved"] == 2
         assert metrics["booked"] == 1 and metrics["rate"] == "50.0%"
         assert metrics["seconds"] is not None
         assert [c["awb"] for c in cases] == ["OTHER"]
     assert "LOCAL-001" not in web.get("/ops?reason=CUSTOMER_REFUSED", auth=AUTH).text
+
+
+def test_operator_keeps_selected_case_during_queue_transition(web, service):
+    demo(web)
+    cid, _ = service.start("LOCAL-001", SecretStr("local-alpha"))
+    url = f"/ops?queue=active&case={cid}"
+    assert "Take over" in web.get(url, auth=AUTH).text
+    assert web.post(f"/ops/{cid}/take", auth=AUTH, headers=HEADERS, json={}).status_code == 200
+    html = web.get(url, auth=AUTH).text
+    assert "No cases match" in html and "Reply as delivery desk" in html
+
+
+def test_failed_opt_out_can_only_be_read_back(web, service, monkeypatch):
+    chat = demo(web)
+    cid, _ = service.start("LOCAL-001", SecretStr("local-alpha"))
+    monkeypatch.setattr(service.tms, "suppressed", lambda *args, **kwargs: False)
+    assert send(web, chat, "STOP").json()["review"]
+    assert "Recheck opt-out" in web.get("/ops", auth=AUTH).text
+    monkeypatch.setattr(service.tms, "opt_out", lambda *a, **kw: pytest.fail("unsafe repeat"))
+    monkeypatch.setattr(service.tms, "suppressed", lambda *args, **kwargs: True)
+    assert web.post(f"/ops/{cid}/check-stop", auth=AUTH, headers=HEADERS, json={}).status_code == 200
+    assert "Recheck opt-out" not in web.get("/ops", auth=AUTH).text
+    assert "Messages stopped" in web.get(chat).text

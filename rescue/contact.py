@@ -32,7 +32,8 @@ def suppress(db, case):
         """INSERT INTO suppressions (tenant, contact_ref) VALUES (%s,%s)
            ON CONFLICT DO NOTHING RETURNING action_id""", (tenant, contact)
     ).fetchone()
-    db.execute("""UPDATE conversations SET stopped=true, remind_at=NULL
+    db.execute("""UPDATE conversations SET stopped=true, remind_at=NULL, owned=false,
+                  details=CASE WHEN action_id IS NULL THEN '{}'::jsonb ELSE details END
                   WHERE tenant=%s AND contact_ref=%s""", (tenant, contact))
     record(db, case["id"], "customer", "STOP")
     return action
@@ -45,12 +46,17 @@ def sync_stop(service, case, action):
                              headers={"Idempotency-Key": str(action["action_id"])})
     except Unavailable:
         pass
+    return verify_stop(service, case, action)
+
+
+def verify_stop(service, case, action):
+    tenant, contact = case["tenant"], case["contact_ref"]
     try:
         verified = service.gateway.call(tenant, service.tms.suppressed, tenant, contact)
     except Unavailable:
         verified = False
     with service.connect() as db:
-        db.execute("UPDATE suppressions SET verified=%s WHERE action_id=%s",
+        db.execute("UPDATE suppressions SET verified=verified OR %s WHERE action_id=%s",
                    (verified, action["action_id"]))
         record(db, case["id"], "tms", "Opt-out verified" if verified else "Opt-out needs review")
     return Turn([], needs_review=not verified)

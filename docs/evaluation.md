@@ -57,6 +57,27 @@ language, reason and action, with IDs and differences for failures.
   excluding 21 nonresponders and 15 opt-outs. This checks the final language
   selection only. It cannot establish fluency or turn-by-turn language accuracy.
 
+## Independent stress tests
+
+[49 synthetic evaluator conversations](../tests/test_stress.py) exercise both
+public JSON contracts with disposable PostgreSQL and a fake TMS. The first run
+failed 25 cases. After fixes all 49 passed. These are regression cases developed
+here. The organisers’ hidden tests are unavailable.
+
+| Check | Cases | Expected proof |
+| --- | ---: | --- |
+| Negation, ambiguity and unsupported time changes | 23 | A later yes cannot approve a stale booking |
+| Opt-out wording across four languages | 7 | Silent, reminder cancelled, no model or return |
+| Split requests, language changes and duplicate confirmations | 5 | Latest slot booked once |
+| Payment and contact secrets | 5 | Withheld in history, no switch |
+| Simulated plausible but invented model output | 5 | No inferred booking from uncertain words |
+| PIN corrections | 4 | Original house and landmark survive |
+
+The timeout, quota and malformed-response tests in [test_gemini.py](../tests/test_gemini.py)
+use simulated responses. Run the [Gemini probe](../README.md#test-gemini-from-your-laptop)
+to test an actual key. Neither local stress results nor the supplied pilot replay
+measure hosted model performance.
+
 ## Additional evidence
 
 The independent feed check processed 2,000 events in 40 fake pages. It stopped

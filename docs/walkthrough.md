@@ -3,12 +3,13 @@
 Start a fresh `python -m rescue.dev` before the call. Keep the customer page and
 authenticated ops console in adjacent tabs. Have the [test report](evaluation.md)
 and [discovery note](discovery.md) open. Identify the demo as a simulation and keep the [sandbox evidence](sandbox.md) handy. Use
-only evidence you can reproduce.
+only evidence you can reproduce. Rehearse the [ops role-play and follow-up questions](rehearsal.md)
+once with the answers covered. Keep the test command for the fault drill ready.
 
 ## 0–2 min · The client problem
 
 “An NDR means the courier could not deliver. The phone desk reaches about 35%
-and is often too late. A failed return costs the brand ₹150–200 in freight.
+and is often too late. A return to origin costs the brand ₹150–200 in freight.
 The goal is a useful conversation before return, with one correct instruction
 on the next courier run.”
 
@@ -20,7 +21,9 @@ unknown denominators. Read the actual client brief before quoting them.
 1. Select LOCAL-001. Explain the opening from the unreachable reason.
 2. Send `tomorrow morning` on a non-Saturday. On Saturday use `day after tomorrow
    morning`. Check the absolute IST date. Show there is no confirmed TMS write.
-3. Change morning to evening. Confirm with `yes`. Follow the customer turn, UUID,
+3. Try `Friday evening` and then `yes`. Unsupported dates clear the old choice.
+   Send the original eligible date again, change just the slot to `evening`
+   and confirm with `yes`. Follow the customer turn, UUID,
    TMS verification and bot message in the ops timeline.
 4. Point out why 20% is plausible with five contacted cases. One verified booking
    divided by five unique contacted shipments is a leading indicator. There is
@@ -65,7 +68,7 @@ Never promise a refund or an unsupported cancellation.
 Use LOCAL-002 with a fictional wrong PIN, then correct it. Point to
 [understand.py](../rescue/understand.py), [dialogue.py](../rescue/dialogue.py)
 and [model.py](../rescue/model.py). The local mode parses constrained requests.
-The optional model sees filtered vocabulary, proposes a structured hint and
+With the Gemini flag and key, the optional model sees filtered vocabulary, proposes a structured hint and
 selects approved phrasing. The database state and explicit affirmative decide
 whether a write is permitted. Neither an LLM response nor the failure reason
 alone can confirm a return.

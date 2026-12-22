@@ -108,6 +108,16 @@ def create_app(service: Rescue | None = None):
         poll_tenant = os.getenv("POLL_LOCAL_TENANT")
         if poll_tenant and poll_tenant not in LocalFake.tenants.values():
             raise RuntimeError("Unknown local poll tenant")
+    @app.get("/healthz", include_in_schema=False)
+    def readiness():
+        # Probe the migrated schema without consuming TMS or model quota.
+        try:
+            with psycopg.connect(service.dsn, connect_timeout=2, options="-c statement_timeout=1500") as db:
+                db.execute("SELECT id FROM conversations LIMIT 0")
+        except psycopg.Error:
+            return Response(status_code=503)
+        return Response(status_code=200)
+
     mount(app, service, demo, desk_tenant)
     if not enabled:
         return app

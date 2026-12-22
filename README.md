@@ -6,7 +6,7 @@ Recover failed cash-on-delivery shipments through a web chat and an operations d
 demo uses a fake. No public deployment has been made. See the
 [contract and sandbox evidence](docs/sandbox.md) for verified results and gaps.
 
-[Discovery and measurement](docs/discovery.md) · [20-minute walkthrough](docs/walkthrough.md) · [Offline evidence](docs/evaluation.md)
+[Discovery and measurement](docs/discovery.md) · [20-minute walkthrough](docs/walkthrough.md) · [Offline evidence](docs/evaluation.md) · [Render setup](docs/render.md) · [Gemini test](#test-gemini-from-your-laptop)
 
 [Mobile chat screenshot](docs/screens/customer.png) · [Ops console screenshot](docs/screens/desk.png)
 

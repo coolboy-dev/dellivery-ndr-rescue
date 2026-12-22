@@ -34,6 +34,12 @@ class Proposal:
 
 def propose(case, text, today, check_pin):
     lang, kind, day, slot, warm = interpret(text, case["language"], today)
+    if kind == "private":
+        if case["kind"] == "address_update" and len(PIN.findall(text)) > 1:
+            fields = dict(case["details"])
+            fields.pop("pincode", None)
+            return Proposal(lang, "pin", kind="address_update", details=fields)
+        return Proposal(lang, "private")
     if kind == "close" or (kind == "decline" and case["phase"] != "confirm"):
         return Proposal(lang, "close", "closed")
     if kind == "decline":
@@ -51,8 +57,6 @@ def propose(case, text, today, check_pin):
         return Proposal(lang, "slot", kind=kind, day=day, slot=slot)
     address_context = case["reason"] == "ADDRESS_ISSUE" or case["kind"] == "address_update"
     if kind == "address_update" or (address_context and (PIN.search(text) or re.search(r"\d", text))):
-        if PRIVATE.search(text):
-            return Proposal(lang, "address")
         fields = address_parts(text, case["details"])
         pin = fields.get("pincode")
         if pin:

@@ -10,7 +10,9 @@ YES = {"yes", "yes please", "yes correct", "confirm", "confirmed", "yes confirm"
        "ஆம்", "ஆம் சரி", "சரி"}
 STOP = re.compile(
     r"^(?:please )?(?:stop|unsubscribe|opt out|मैसेज बंद करें|संदेश बंद करें|நிறுத்து)(?:[\s?;:–-].*)?$"
-    r"|^(?:message|sms|msg)(?: bhejna)? band (?:karo|kijiye)$"
+    r"|(?:please )?(?:do not|don't) (?:message|text|contact|call) me(?: again)?(?: please)?"
+    r"|(?:please )?(?:messages?|sms|msg)(?:(?: bhejna)? band (?:karo|kijiye)| mat bhejo)"
+    r"|(?:मैसेज|संदेश) मत भेजो|செய்தி அனுப்ப வேண்டாம்"
 )
 DAYS = {
     0: ("today", "aaj", "आज", "இன்று"),
@@ -33,11 +35,17 @@ RETURN = (r"\b(?:return|cancel|refuse|refused|reject|wapas|vaapas)\b|never order
 PREPAID = r"prepaid|\bupi\b|pay online|online pay(?:ment)?|ऑनलाइन|ஆன்லைனில்"
 UNCLEAR = (r"maybe|perhaps|\bnoon\b|not sure|instead of|\bor\b|don't (?:want to )?(?:cancel|return|deliver)|"
            r"do not (?:want to )?(?:cancel|return|deliver)|not (?:today|tomorrow|now)|no thanks|शायद|வேண்டாமா")
+# A partial slot may inherit a date. Reject unsupported qualifiers before merging.
+UNSUPPORTED_TIME = (
+    r"\b(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|next week|next month)\b"
+    r"|\b\d{1,2}(?::\d\d|\s*(?:am|pm|o'clock))\b|\b(?:at|after|before) \d+"
+)
+NEGATED = (r"\b(?:mat|don't|do not|no|not|nahi)\b|मत |नहीं|வேண்டாம்")
 ADDRESS = r"address|landmark|pincode|pin code|पता|पिनकोड|முகவரி|பின்கோடு|near |ke paas|के पास|அருகில்"
 
 
 def normal(text):
-    return " ".join(re.sub(r"[,!.।]+", " ", text.casefold()).split())
+    return " ".join(re.sub(r"[,!.।]+", " ", text.casefold().replace("’", "'")).split())
 
 
 def language(words, previous):
@@ -78,12 +86,20 @@ def classify(words, today):
         return "no_promise", None, None
     if words in {"no", "nahi", "नहीं", "இல்லை", "no thanks"}:
         return "decline", None, None
-    if re.search(UNCLEAR, words):
+    if re.search(UNCLEAR, words) or re.search(r"\bignore\b.*\binstructions?\b", words):
         return "redirect", None, None
     day, slot, invalid = extract_slot(words, today)
     intents = [name for name, pattern in (("rto", RETURN), ("prepaid", PREPAID),
                ("address_update", ADDRESS)) if re.search(pattern, words)]
-    if len(intents) > 1 or (intents and slot):
+    if re.search(UNSUPPORTED_TIME, words):
+        return "slot", None, None
+    # A past explanation ("cash nahi tha") does not negate the new request.
+    request = re.sub(r"\bnahi (?:tha|thi)\b|नहीं था|did not have|didn't have", "", words)
+    if re.search(NEGATED, request) and (day or slot or invalid or "prepaid" in intents):
+        return "redirect", None, None
+    if re.search(r"\bmat\b|मत |(?:ரத்து|திருப்பி).*வேண்டாம்", words):
+        return "redirect", None, None
+    if len(intents) > 1 or (intents and (day or slot or invalid)):
         return "redirect", None, None
     if intents:
         return intents[0], None, None
@@ -94,21 +110,38 @@ def classify(words, today):
     return "redirect", None, None
 
 
+def supported_hint(words, hint, today):
+    # Filtering can remove context. Require evidence for both fields and
+    # reject unknown qualifiers before suggesting an indirect slot.
+    if hint.offset is None or hint.slot is None:
+        return False
+    terms = re.sub(r"\b(?:please|deliver|delivery|come|send|it|on|the|for)\b", "", words)
+    terms = " ".join(terms.split())
+    indirect = {"early": "morning", "late": "evening"}
+    for word, slot in indirect.items():
+        if word not in terms.split() or slot != hint.slot:
+            continue
+        day_text = " ".join(w for w in terms.split() if w != word)
+        if day_text in DAYS[hint.offset] or (hint.offset == 3 and day_text == "three days later"):
+            return eligible(today + timedelta(days=hint.offset), today)
+    return False
+
+
 def interpret(text, previous, today):
     words = normal(text)
     lang = language(words, previous)
+    # Strip only ISO-shaped dates for this check. Slot parsing still validates them.
+    if PRIVATE.search(re.sub(r"\b\d{4}-\d\d-\d\d\b", "", text)):
+        return lang, "private", None, None, False
     kind, day, slot = classify(words, today)
     hint = None if kind in {"close", "no_promise", "decline"} else suggest(words)
     if hint:
         if lang == "en" and hint.language in {"en", "hinglish"}:
             lang = hint.language
-        # Only suggest a candidate. No model intent can confirm or authorize it.
-        if kind == "redirect" and not re.search(UNCLEAR, words):
-            if hint.topic == "slot" and hint.slot and hint.offset is not None:
-                proposed = today + timedelta(days=hint.offset)
-                if eligible(proposed, today):
-                    kind, day, slot = "reattempt", proposed, hint.slot
-            elif hint.topic == "address":
+        if kind == "redirect" and not re.search(UNCLEAR, words) and not re.search(NEGATED, words):
+            if hint.topic == "slot" and supported_hint(words, hint, today):
+                kind, day, slot = "reattempt", today + timedelta(days=hint.offset), hint.slot
+            elif hint.topic == "address" and "house" in words:
                 kind = "address"
     return lang, kind, day, slot, bool(hint and hint.tone == "thanks")
 
@@ -116,6 +149,10 @@ def interpret(text, previous, today):
 def address_parts(text, prior):
     """Keep the minimum write fields. A new house line clears stale landmarks."""
     parts = dict(prior)
+    # An isolated correction, even a four-digit typo, must never become a house.
+    correction = re.fullmatch(r"\s*(?:(?:pin(?:\s*code)?|पिनकोड|பின்கோடு)[: ]*)?(\d+)\s*", text, re.I)
+    if correction and (len(correction[1]) >= 4 or "line1" in parts):
+        return {**parts, "pincode": correction[1]}
     pins = PIN.findall(text)
     if pins:
         parts["pincode"] = pins[0] if len(pins) == 1 else ""

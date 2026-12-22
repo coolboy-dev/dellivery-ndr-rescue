@@ -105,7 +105,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("samples", type=Path)
     args = parser.parse_args()
-    for key in ("NDR_MODEL", "OPENAI_API_KEY"):
+    for key in ("GEMINI_API_KEY", "GEMINI_MODEL", "NDR_MODEL", "OPENAI_API_KEY"):
         os.environ.pop(key, None)
     server = pgserver.get_server(tempfile.mkdtemp(), cleanup_mode="delete")
     try:

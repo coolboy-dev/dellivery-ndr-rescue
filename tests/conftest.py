@@ -44,5 +44,7 @@ def offline_only(monkeypatch):
     for name in ("TMS_MODE", "TMS_API_KEY", "TMS_VAULT_KEY", "POLL_ENABLED", "OPS_TENANT",
                  "OPS_USER", "OPS_PASSWORD", "DEMO_ENABLED", "POLL_LOCAL_TENANT"):
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    monkeypatch.delenv("GEMINI_MODEL", raising=False)
     monkeypatch.delenv("NDR_MODEL", raising=False)
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)

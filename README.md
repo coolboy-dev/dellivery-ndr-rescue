@@ -109,7 +109,7 @@ keep private chat URLs out of analytics.
 The migration command runs [numbered SQL files](migrations/) in order and tracks
 applied names. For earlier manually migrated development databases, use a new
 empty database or apply only the remaining SQL files manually. Never reset a
-shared database. The app does not load dotenv files.
+shared database. The deployed server uses process environment variables. Only the optional local Gemini commands read a .env file.
 
 | Environment variable | Purpose |
 | --- | --- |
@@ -123,12 +123,32 @@ shared database. The app does not load dotenv files.
 | OPS_USER, OPS_PASSWORD | Separate HTTP Basic login for the configured tenant. Keep strong credentials private. |
 | OPS_TENANT | Local fake only, alpha or beta. In sandbox mode the owner key determines scope. |
 | POLL_LOCAL_TENANT | Optional alpha or beta. Poll a page every five seconds when the app is active. Without this flag, evaluator lookup polls on demand. |
+| GEMINI_API_KEY, GEMINI_MODEL | Optional Gemini API key and model ID. The default is gemini-3.1-flash-lite. Gemini takes precedence when its key is present. |
 | NDR_MODEL, OPENAI_API_KEY | Optional model with Chat Completions JSON Schema support. Both are required for outbound calls. Leave unset for deterministic local mode. |
+
+### Test Gemini from your laptop
+
+Follow the local setup above. Use a free-tier AI Studio project with billing
+disabled and a key restricted to the Gemini API. Check [Google pricing and data
+use](https://ai.google.dev/gemini-api/docs/pricing) first. Free-tier inputs may be
+used to improve products. Use fictional details only.
+
+1. Copy `.env.example` to `.env` if it does not exist. Open `.env` in an editor,
+   paste the key after `GEMINI_API_KEY=` and save. Leave the example empty.
+   Never put the key in chat, a browser form in this app or a commit.
+2. Run `python -m tools.gemini_smoke` from the repository root. This sends
+   up to four synthetic phrases to Google and checks the returned language,
+   topic, date offset and slot. An unavailable or invalid hint fails the check.
+   The command never calls the TMS.
+3. Run `python -m rescue.dev --gemini` for interactive testing with the fake TMS.
+   The ordinary demo, pytest suite and pilot replay disable external inference.
+   On Render, set the key using the service's Environment tab. The server never
+   loads your laptop's .env.
 
 The optional [model adapter](rescue/model.py) sends only allowlisted delivery words.
 It can suggest language, topic, slot and an approved tone. The server parses
 address fields locally and controls confirmation, validation and side effects.
-The model call was tested with a stub only. Unknown words can be lost during
+Gemini uses Google's [OpenAI-compatible API](https://ai.google.dev/gemini-api/docs/openai). Automated checks use simulated responses. The chat falls back to local rules on timeout, quota errors or invalid output, so a working chat alone cannot verify model access. Unknown words can be lost during
 filtering. No external model call is needed for tests.
 
 ### Verify

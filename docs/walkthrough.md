@@ -21,7 +21,7 @@ unknown denominators. Read the actual client brief before quoting them.
 1. Select LOCAL-001. Explain the opening from the unreachable reason.
 2. Send `tomorrow morning` on a non-Saturday. On Saturday use `day after tomorrow
    morning`. Check the absolute IST date. Show there is no confirmed TMS write.
-3. Try `Friday evening` and then `yes`. Unsupported dates clear the old choice.
+3. Try `Sunday evening` and then `yes`. Unsupported dates clear the old choice.
    Send the original eligible date again, change just the slot to `evening`
    and confirm with `yes`. Follow the customer turn, UUID,
    TMS verification and bot message in the ops timeline.

@@ -36,6 +36,17 @@ SLOTS = {
     "afternoon": ("afternoon", "dopahar", "dopahr", "दोपहर", "மதியம்"),
     "evening": ("evening", "shaam", "sham", "शाम", "மாலை"),
 }
+# Indexed like date.weekday(): Monday is 0.
+WEEKDAYS = (
+    ("monday", "somvar", "somwar", "सोमवार", "திங்கள்", "திங்கட்கிழமை"),
+    ("tuesday", "mangalvar", "mangalwar", "मंगलवार", "செவ்வாய்", "செவ்வாய்க்கிழமை"),
+    ("wednesday", "budhvar", "budhwar", "बुधवार", "புதன்", "புதன்கிழமை"),
+    ("thursday", "guruvar", "guruwar", "गुरुवार", "வியாழன்", "வியாழக்கிழமை"),
+    ("friday", "shukravar", "shukrawar", "शुक्रवार", "வெள்ளி", "வெள்ளிக்கிழமை"),
+    ("saturday", "shanivar", "shaniwar", "शनिवार", "சனி", "சனிக்கிழமை"),
+    ("sunday", "ravivar", "raviwar", "रविवार", "ஞாயிறு", "ஞாயிற்றுக்கிழமை"),
+)
+CLOCK = re.compile(r"\b(\d{1,2})(?::[0-5]\d)?\s*(am|pm)\b")
 PIN = re.compile(r"(?<!\d)[0-9]{5,7}(?!\d)")
 PRIVATE = re.compile(r"(?:\d[ -]?){8,}|@|https?://|\b(?:otp|cvv|password|upi pin|card number|api.key)\b", re.I)
 ABUSE = r"idiot|useless|stupid|go to hell|pagal|bekaar|bekar|bakwas|बकवास|बेकार|परेशान मत|பயனற்ற|தொல்லை|shut up|fuck"
@@ -48,7 +59,7 @@ UNCLEAR = (r"maybe|perhaps|\bnoon\b|not sure|instead of|\bor\b|don't (?:want to 
            r"do not (?:want to )?(?:cancel|return|deliver)|not (?:today|tomorrow|now)|no thanks|शायद|வேண்டாமா")
 # A partial slot may inherit a date. Reject unsupported qualifiers before merging.
 UNSUPPORTED_TIME = (
-    r"\b(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday|next week|next month)\b"
+    r"\bnext (?:week|month|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b"
     r"|\b\d{1,2}(?::\d\d|\s*(?:am|pm|o'clock))\b|\b(?:at|after|before) \d+"
 )
 NEGATED = (r"\b(?:mat|don't|do not|no|not|nahi)\b|मत |नहीं|வேண்டாம்")
@@ -78,11 +89,18 @@ def extract_slot(words, today):
             if f" {term} " in f" {words} ":
                 days.append(today + timedelta(days=number))
                 words = words.replace(term, " ")
+    for number, names in enumerate(WEEKDAYS):
+        if any(f" {name} " in f" {words} " for name in names):
+            ahead = (number - today.weekday()) % 7
+            if not ahead:  # "Monday" said on a Monday may mean today or next week
+                return None, None, True
+            days.append(today + timedelta(days=ahead))
     for raw in re.findall(r"\b\d{4}-\d\d-\d\d\b", words):
         try:
             days.append(date.fromisoformat(raw))
         except ValueError:
             return None, None, True
+    days = sorted(set(days))  # "tomorrow, Tuesday" names one date twice
     slots = [slot for slot, names in SLOTS.items()
              if any(f" {name} " in f" {words} " for name in names)]
     if len(days) > 1 or len(slots) > 1 or (days and not eligible(days[0], today)):
@@ -90,7 +108,29 @@ def extract_slot(words, today):
     return next(iter(days), None), next(iter(slots), None), False
 
 
+def name_times(words):
+    """Rewrite "tonight", "this evening" and one plain clock time as slot words."""
+    words = re.sub(r"\btonight\b", "today evening", words)
+    words = re.sub(r"\bthis (morning|afternoon|evening)\b", r"today \1", words)
+    if re.search(r"\b(?:after|before|between|by|till|until|from)\b", words):
+        return words  # a range is not one slot; leave it to UNSUPPORTED_TIME
+
+    def slot(match):
+        # ponytail: assumed slot hours. The TMS names slots but documents no hours;
+        # confirm the windows with the TMS team. The customer still confirms the slot.
+        if not 1 <= int(match[1]) <= 12:
+            return match[0]
+        hour = int(match[1]) % 12 + (12 if match[2] == "pm" else 0)
+        for name, start, end in (("morning", 7, 12), ("afternoon", 12, 16), ("evening", 16, 21)):
+            if start <= hour < end:
+                return name
+        return match[0]
+
+    return CLOCK.sub(slot, words)
+
+
 def classify(words, today):
+    words = name_times(words)
     if re.search(ABUSE, words):
         return "close", None, None
     if re.search(PROMISE, words):

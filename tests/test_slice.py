@@ -108,6 +108,31 @@ def test_reject_sunday_past_too_far_invalid_or_ambiguous(text):
     assert interpret(text, "en", date(2026, 12, 18))[1] != "reattempt"
 
 
+MONDAY = date(2026, 12, 21)
+
+
+@pytest.mark.parametrize("text,day,slot", [
+    ("Wednesday evening", date(2026, 12, 23), "evening"),
+    ("tomorrow 10am", date(2026, 12, 22), "morning"),
+    ("kal 3 pm", date(2026, 12, 22), "afternoon"),
+    ("tonight", MONDAY, "evening"),
+    ("this afternoon", MONDAY, "afternoon"),
+    ("tomorrow, Tuesday, at 10:30 am", date(2026, 12, 22), "morning"),
+    ("बुधवार शाम", date(2026, 12, 23), "evening"),
+    ("புதன்கிழமை மாலை", date(2026, 12, 23), "evening"),
+])
+def test_weekdays_and_clock_times_inside_the_window(text, day, slot):
+    assert interpret(text, "en", MONDAY)[1:4] == ("reattempt", day, slot)
+
+
+@pytest.mark.parametrize("text", [
+    "Friday evening", "Sunday morning", "Monday morning", "next Wednesday evening",
+    "tomorrow after 5 pm", "tomorrow 11pm", "Wednesday 10am or 3pm", "tomorrow Wednesday morning",
+])
+def test_weekday_or_clock_outside_policy_is_not_proposed(text):
+    assert interpret(text, "en", MONDAY)[1] != "reattempt"
+
+
 def test_lost_acknowledgement(client, service):
     cid = start(client).json()["conversation_id"]
     send(client, cid, "2026-12-24 morning")

@@ -43,7 +43,7 @@ to loopback. Ctrl+C stops it and removes the disposable database.
    rejects 999999 to demonstrate an unserved six-digit code. Sandbox mode calls the official
    serviceability endpoint. Do not enter real addresses.
 5. Try a return, a prepaid switch or STOP on other cases. STOP is silent
-   and persists across the contact's cases. Restart the demo for fresh cases.
+   and permanent for that shipment. Restart the demo for fresh cases.
 
 ### Exact evaluator hooks
 

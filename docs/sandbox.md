@@ -52,9 +52,11 @@ confirmation. Cross-city rerouting is outside the pilot.
    A crash leaves a two-minute lease. The worker and operator rechecks only
    read. They never replay a stale action. A read after a key expires fails closed.
 
-STOP is a separate path. Suppression commits locally first, using a tenant-scoped
-digest of the contact, or AWB if no phone exists. The upstream opt-out is scoped
-to the triggering AWB. The desk can recheck failures without sending another
+STOP is a separate path. Suppression commits locally first, scoped to the tenant
+and AWB, which is also the scope of the upstream opt-out endpoint. On 25 December
+every NDR created through `POST /v1/sandbox/ndr` had the same phone number, so the
+earlier per-phone scope made one STOP return 404 for every later fresh case on that
+key. Per-customer suppression needs an agreed customer identifier first. The desk can recheck failures without sending another
 message. A confirmed return or opt-out is distinct from a delivery.
 
 Remaining unknowns include upstream deduplication lifetime, consistency delay,

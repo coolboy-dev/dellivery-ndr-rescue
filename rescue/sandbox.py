@@ -93,8 +93,10 @@ class Sandbox:
             awb = item["awb"]
             if not AWB.fullmatch(awb):
                 raise Unavailable
-            phone = customer.get("phone")
-            contact = self.alias(tenant + "/" + str(phone)) if phone else awb
+            # ponytail: opt-out scope is the shipment, matching the TMS opt-out endpoint.
+            # Sandbox NDRs share one phone, so a phone digest silenced every later case.
+            # Per-customer scope needs a trustworthy customer ID agreed with Legal and TMS.
+            contact = awb
             stamp = datetime.fromisoformat(item["attempted_at"]) if item.get("attempted_at") else None
             if stamp and not stamp.tzinfo:
                 raise Unavailable

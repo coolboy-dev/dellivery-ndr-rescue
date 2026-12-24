@@ -1,5 +1,6 @@
 """Contract checks for the real HTTP adapter. Every upstream request stays offline."""
 import json
+from dataclasses import asdict
 from uuid import UUID
 
 import httpx
@@ -9,6 +10,7 @@ from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
 from rescue.api import create_app
+from rescue.contact import suppress
 from rescue.sandbox import Sandbox
 from rescue.service import Rescue
 from rescue.tms import Unavailable
@@ -192,6 +194,19 @@ def test_pagination_and_scope(sandbox, monkeypatch):
         page = client.get("/ops", auth=("desk", "test-only")).text
         assert "Open chat" in page and "20 Dec · 13:00" in page
         assert "CASE-123" not in client.get("/").text
+
+
+def test_stop_silences_its_shipment_not_others_sharing_a_phone(sandbox):
+    # Observed on the real sandbox: every POST /v1/sandbox/ndr customer has the same phone.
+    _, fresh = sandbox
+    service = fresh()
+    other = {**EVENT, "awb": "CASE-456", "ndr_id": "ndr-456"}
+    first, second = (asdict(service.tms.event("t", item)) for item in (EVENT, other))
+    cid, _ = service.open_event("t", "CASE-123", first)
+    with service.connect() as db:
+        suppress(db, db.execute("SELECT * FROM conversations WHERE id=%s", (cid,)).fetchone())
+    assert service.open_event("t", "CASE-123", first) is None
+    assert service.open_event("t", "CASE-456", second)[1]  # fresh greeting
 
 
 def test_expired_key_cannot_be_substituted_by_owner_key(sandbox):

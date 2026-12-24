@@ -1,15 +1,17 @@
 # Free Render deployment checklist
 
-The [Blueprint](../render.yaml) defines one Python web service and one PostgreSQL
-database in Singapore. Both explicitly use the free plan. The database accepts
-internal connections only. The app runs migrations before starting Uvicorn,
+The [Blueprint](../render.yaml) defines one free Python web service in Singapore.
+PostgreSQL is a free [Neon](https://neon.com) project, because Render's free
+database expires after 30 days and the live link must stay up until 31 January.
+Neon's free plan is permanent, needs no card, and allows 100 CU-hours a month
+with scale-to-zero after five idle minutes. The app runs migrations before starting Uvicorn,
 disables access logs, and probes the migrated database at `/healthz`. A probe
 does not call the TMS or Gemini. Future app deploys are manual.
 
 ## Before creating anything
 
 - [ ] Verify the target workspace, resource names and billing page. A workspace
-  allows one active free Postgres database. Use a workspace with no payment
+  has 750 free instance hours a month. Use a workspace with no payment
   method or confirmed zero overage exposure. A free compute plan alone cannot
   prevent bandwidth or build charges. Stop if the proposed price is nonzero.
 - [ ] Use a reviewed source snapshot on a Git provider accessible to Render.
@@ -19,8 +21,13 @@ does not call the TMS or Gemini. Future app deploys are manual.
   resource with the same name. Avoid automatic Blueprint sync and preview apps.
 - [ ] Check [Render's free limits](https://render.com/docs/free). A web service
   sleeps after 15 minutes of inactivity and can take about a minute to wake.
-  Polling, recovery and reminders wait while asleep. The database expires
-  after 30 days. Check the judging dates and test cold starts before submission.
+  Polling, recovery and reminders wait while asleep. Do not add a keep-alive
+  pinger without changing the worker: it queries every five seconds while awake,
+  which keeps Neon running and would exhaust 100 CU-hours in about 17 days at
+  0.25 CU. Test cold starts before submission.
+- [ ] In Neon, create the project in AWS Singapore if offered, cap compute at
+  0.25 CU and copy the **direct** (unpooled) connection string. It already
+  contains `sslmode=require`. Never paste it into chat, Git or a screenshot.
 
 ## Configuration
 
@@ -30,12 +37,12 @@ the following only in Render's secret prompts. On later changes use the service'
 
 | Setting | Value to supply privately |
 | --- | --- |
+| DATABASE_URL | The Neon direct connection string. |
 | TMS_VAULT_KEY | One stable Fernet key generated as in the README. Store a private backup. |
 | TMS_API_KEY | The owner's dedicated test tenant, used for the desk. |
 | OPS_USER and OPS_PASSWORD | Separate desk login with a strong unique password. |
 | GEMINI_API_KEY | A restricted Gemini key on a free-tier project with billing disabled. |
 
-Render supplies DATABASE_URL from the internal database connection string.
 The default Gemini model is configurable. If intentionally running without
 inference, omit the Gemini secret entry from the Blueprint before initial
 deployment and disclose that only local rules are active. Never enter a dummy key.

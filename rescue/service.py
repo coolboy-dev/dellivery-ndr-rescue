@@ -151,10 +151,13 @@ class Rescue:
                 return ok
 
             choice = propose(case, text, today, check_pin)
+            # Every question restarts the no-reply timer; remind_one allows one reminder in total.
             db.execute("""UPDATE conversations SET phase=%s, kind=%s, language=%s,
-                          delivery_day=%s, slot=%s, details=%s WHERE id=%s""",
+                          delivery_day=%s, slot=%s, details=%s,
+                          remind_at=CASE WHEN %s IN ('collect','confirm')
+                                         THEN now()+interval '1 hour' END WHERE id=%s""",
                        (choice.phase, choice.kind, choice.language, choice.day,
-                        choice.slot, Jsonb(choice.details), cid))
+                        choice.slot, Jsonb(choice.details), choice.phase, cid))
             record(db, cid, "bot", choice.render(masked=True))
             return Turn([choice.render()])
 

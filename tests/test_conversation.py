@@ -124,11 +124,36 @@ def test_one_reminder_then_handoff_across_restart(service):
         assert db.execute("SELECT count(*) FROM timeline WHERE actor='bot'").fetchone()["count"] == 2
 
 
-def test_any_reply_cancels_reminder(service):
+def test_reply_postpones_reminder(service):
     cid, _ = start(service)
+    with service.connect() as db:
+        db.execute("UPDATE conversations SET remind_at=now()")
     service.turn(cid, "Not sure")
+    assert not service.remind_one()  # due again an hour after the bot's question
+
+
+def test_silence_mid_chat_gets_one_reminder_then_desk(service):
+    cid, _ = start(service)
+    service.turn(cid, "tomorrow morning")  # the bot now waits for YES
     force_timer(service)
-    assert not service.remind_one()
+    assert service.remind_one()
+    assert state(service)["phase"] == "collect"
+    service.turn(cid, "yes")  # answers "Can we help?", not the stale proposal
+    assert not service.tms.actions
+    force_timer(service)
+    assert service.remind_one() and state(service)["phase"] == "handoff"
+    with service.connect() as db:
+        sent = db.execute("SELECT count(*) FROM timeline WHERE detail LIKE %s", ("One reminder%",))
+        assert sent.fetchone()["count"] == 1
+
+
+@pytest.mark.parametrize("text", ["You are idiots", "2026-12-22 morning", "STOP"])
+def test_finished_turns_leave_no_timer(service, text):
+    cid, _ = start(service)
+    service.turn(cid, text)
+    if text != "STOP":
+        service.turn(cid, "yes")
+    assert state(service)["remind_at"] is None
 
 
 def test_stop_persists_even_if_opt_out_fails(service):

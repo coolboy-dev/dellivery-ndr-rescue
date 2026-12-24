@@ -192,8 +192,10 @@ and removed by maintenance. Owner credentials come from environment configuratio
 Use the same vault key for the lifetime of the database. Changing it changes
 tenant identifiers and requires a migration plan.
 
-Local policy schedules one reminder after an hour and desk handoff after a
-second silent hour. Any reply, STOP, closure or takeover cancels the timer.
+Local policy allows one reminder per case, an hour after the bot's last unanswered
+question, then desk handoff after another silent hour. Each question restarts the
+timer. A reminder drops any pending proposal, so a later YES cannot confirm it.
+STOP, closure, takeover or a write in progress cancels the timer.
 The desk counts unique contacted shipments. Verified actions include return,
 address correction, booking and prepaid link initiation. Booked rescue percentage
 counts only bookings divided by contacted AWBs. No delivery scans are inferred.

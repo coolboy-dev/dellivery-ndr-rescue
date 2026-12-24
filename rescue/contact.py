@@ -67,7 +67,7 @@ def remind_one(db):
     # occur in the same transaction, even with concurrent workers.
     case = db.execute(
         """SELECT id, language, reminded_at FROM conversations
-           WHERE remind_at<=now() AND NOT stopped AND NOT owned AND phase='collect'
+           WHERE remind_at<=now() AND NOT stopped AND NOT owned AND phase IN ('collect','confirm')
            ORDER BY remind_at LIMIT 1 FOR UPDATE SKIP LOCKED"""
     ).fetchone()
     if not case:
@@ -78,6 +78,7 @@ def remind_one(db):
         record(db, cid, "system", "No reply after reminder. Queued for the desk.")
     else:
         reply(db, cid, say(case["language"], "reminder"))
-        db.execute("""UPDATE conversations SET reminded_at=now(), remind_at=now()+interval '1 hour'
-                      WHERE id=%s""", (cid,))
+        # A YES to "Can we help?" must not confirm an hour-old proposal.
+        db.execute("""UPDATE conversations SET reminded_at=now(), remind_at=now()+interval '1 hour',
+                      phase='collect' WHERE id=%s""", (cid,))
     return True

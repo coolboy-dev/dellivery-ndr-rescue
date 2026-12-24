@@ -5,14 +5,25 @@ from datetime import date, timedelta
 from .model import suggest
 from .slots import eligible
 
+# Exact whole-message replies only. Checked only while a proposal awaits confirmation.
 YES = {"yes", "yes please", "yes correct", "confirm", "confirmed", "yes confirm",
-       "haan", "ha", "haan sahi hai", "हाँ", "हां", "हाँ सही है", "हां सही है",
-       "ஆம்", "ஆம் சரி", "சரி"}
+       "ok", "okay", "yes ok", "ok confirm", "correct", "that's correct", "sure", "yeah", "yep",
+       "go ahead", "yes go ahead", "yes please book it", "yes book it",
+       "haan", "ha", "haan sahi hai", "haan ji", "ji haan", "theek hai", "thik hai",
+       "haan theek hai", "sahi hai", "ok ji",
+       "हाँ", "हां", "हाँ सही है", "हां सही है", "हाँ जी", "हां जी", "जी हाँ", "जी हां",
+       "ठीक है", "सही है",
+       "ஆம்", "ஆம் சரி", "சரி", "ஆமாம்", "ஆமா", "சரிதான்", "சரி தான்", "ஆம் சரிதான்"}
 STOP = re.compile(
-    r"^(?:please )?(?:stop|unsubscribe|opt out|मैसेज बंद करें|संदेश बंद करें|நிறுத்து)(?:[\s?;:–-].*)?$"
+    r"^(?:please )?(?:stop|unsubscribe|opt out|मैसेज बंद करें|मैसेज बंद करो|संदेश बंद करें"
+    r"|நிறுத்து(?:ங்கள்)?)(?:[\s?;:–-].*)?$"
     r"|(?:please )?(?:do not|don't) (?:message|text|contact|call) me(?: again)?(?: please)?"
-    r"|(?:please )?(?:messages?|sms|msg)(?:(?: bhejna)? band (?:karo|kijiye)| mat bhejo)"
-    r"|(?:मैसेज|संदेश) मत भेजो|செய்தி அனுப்ப வேண்டாம்"
+    r"|(?:please )?no more (?:messages|texts|msgs)(?: please)?"
+    r"|(?:please )?(?:mujhe )?(?:messages?|sms|msg)"
+    r"(?:(?: bhejna)? band (?:karo|kijiye|kar do)| mat (?:bhejo|bhejiye|karo|kijiye))"
+    r"|band karo|बंद करो"
+    r"|(?:मुझे )?(?:मैसेज|संदेश) मत (?:भेजो|भेजिए|करो)"
+    r"|(?:எனக்கு )?(?:செய்தி|மெசேஜ்)(?:கள்)? அனுப்ப வேண்டாம்"
 )
 DAYS = {
     0: ("today", "aaj", "आज", "இன்று"),
@@ -27,7 +38,7 @@ SLOTS = {
 }
 PIN = re.compile(r"(?<!\d)[0-9]{5,7}(?!\d)")
 PRIVATE = re.compile(r"(?:\d[ -]?){8,}|@|https?://|\b(?:otp|cvv|password|upi pin|card number|api.key)\b", re.I)
-ABUSE = r"idiot|useless|stupid|go to hell|pagal|bekaar|bekar|बेकार|परेशान मत|பயனற்ற|தொல்லை|shut up|fuck"
+ABUSE = r"idiot|useless|stupid|go to hell|pagal|bekaar|bekar|bakwas|बकवास|बेकार|परेशान मत|பயனற்ற|தொல்லை|shut up|fuck"
 PROMISE = r"discount|refund|free delivery|छूट|रिफंड|தள்ளுபடி|பணம் திரும்ப"
 RETURN = (r"\b(?:return|cancel|refuse|refused|reject|wapas|vaapas)\b|never ordered|did(?:n't| not) order|"
           r"don['’]t want|do not want|not ordered|nahi chahiye|order (?:hi )?nahi|"

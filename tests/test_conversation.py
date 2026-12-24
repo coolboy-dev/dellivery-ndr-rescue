@@ -91,7 +91,8 @@ def test_prepaid_requires_consent_and_confirms_link_only(service):
 
 
 @pytest.mark.parametrize("text,phase", [
-    ("You are idiots", "closed"), ("give a discount", "collect"),
+    ("You are idiots", "closed"), ("bakwas service", "closed"), ("बकवास", "closed"),
+    ("give a discount", "collect"),
     ("what's the score?", "collect"), ("maybe tomorrow morning", "collect"),
     ("yes but no", "collect"), ("cancel or tomorrow morning", "collect"),
     ("I don't want to cancel", "collect"),

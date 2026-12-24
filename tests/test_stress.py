@@ -51,9 +51,24 @@ def test_uncertain_change_invalidates_pending_choice(send, service, correction):
     assert not service.tms.actions
 
 
+@pytest.mark.parametrize("yes", [
+    "ok", "Okay", "correct", "sure", "haan ji", "theek hai", "ठीक है", "जी हाँ", "ஆமாம்", "சரிதான்",
+])
+def test_common_confirmations_book_once(send, service, yes):
+    turn = send()
+    turn("tomorrow afternoon")
+    turn(yes)
+    assert state(service)["phase"] == "booked"
+    assert turn(yes) == []
+    (action,) = service.tms.actions.values()
+    assert (action.day, action.slot) == (date(2026, 12, 22), "afternoon")
+
+
 @pytest.mark.parametrize("text", [
     "Please do not message me again", "Don’t text me", "stop 🛑", "STOP, yes",
     "messages mat bhejo", "मैसेज मत भेजो", "செய்தி அனுப்ப வேண்டாம்",
+    "no more messages", "message mat karo", "mujhe message mat bhejo", "मुझे मैसेज मत करो",
+    "बंद करो", "நிறுத்துங்கள்", "எனக்கு மெசேஜ் அனுப்ப வேண்டாம்",
 ])
 def test_opt_out_overrides_confirmation(send, service, monkeypatch, text):
     turn = send()

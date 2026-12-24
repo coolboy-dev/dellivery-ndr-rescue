@@ -145,7 +145,7 @@ def test_uncertain_result_never_replays(client, service, failure):
     service.tms.read_booking = uncertain
     for _ in range(2):
         result = send(client, cid, "yes")
-        assert result.status_code == 409
+        assert result.status_code == 200
         assert "can't verify" in result.text and "booked" not in result.text
     service.tms.reschedule.assert_called_once()
     with service.connect() as db:

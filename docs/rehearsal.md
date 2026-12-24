@@ -32,7 +32,7 @@ Run the fault drill with
 Explain the five outcomes. A lost response and an error after commit each
 produce one write. An error before commit allows a second send only after
 an unchanged read, using the original key. Wrong and unreadable results both
-produce HTTP 409 and no booking claim.
+produce a hold message, a desk review case and no booking claim.
 
 ## Quick questions
 

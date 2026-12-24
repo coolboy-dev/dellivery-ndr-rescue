@@ -67,8 +67,9 @@ curl -sS "$base/$cid/messages" -H 'Content-Type: application/json' \
 The first POST returns `{"conversation_id":"…","messages":[{"text":"…"}]}`.
 The second route returns only `{"messages":[{"text":"…"}]}`. Silent turns
 return an empty array. Duplicate open cases reuse the ID without a new greeting.
-An unverified write returns HTTP 409 and no success claim. A temporarily blocked
-lookup returns 503. Those two status choices are local policy. Unknown cases
+An unverified write returns HTTP 200 with a hold message, no success claim, and
+a review case for the desk. A temporarily blocked
+lookup returns 503. The 503 is local policy. Unknown cases
 return 404 and malformed input returns a sanitized 422.
 
 ### Connect your own sandbox tenant

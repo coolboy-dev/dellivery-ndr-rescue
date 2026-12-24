@@ -128,7 +128,7 @@ def test_retry_only_after_an_unchanged_read_and_never_claim_wrong_booking(sandbo
     with TestClient(create_app(fresh())) as client:
         result = client.post(url, json={"text": "yes"})
         if fault in ("wrong", "unreadable"):
-            assert result.status_code == 409 and "booked" not in result.text
+            assert result.status_code == 200 and "booked" not in result.text
         else:
             assert result.status_code == 200 and "booked" in result.text
         client.post(url, json={"text": "yes"})
@@ -144,6 +144,8 @@ def test_retry_only_after_an_unchanged_read_and_never_claim_wrong_booking(sandbo
         stored = db.execute("SELECT * FROM sandbox_credentials").fetchone()
         assert KEY.encode() not in stored["ciphertext"]
         assert "9000000000" not in str(db.execute("SELECT * FROM conversations").fetchall())
+        phase = db.execute("SELECT phase FROM conversations").fetchone()["phase"]
+        assert phase == ("review" if fault in ("wrong", "unreadable") else "booked")
     assert KEY not in caplog.text
 
 

@@ -55,7 +55,7 @@ class Wire:
             return httpx.Response(200, json={"valid": True, "serviceable": path.endswith("560038")})
         if request.method == "GET":
             assert path == "/v1/shipments/CASE-123"
-            if self.writes and self.fault == "unreadable":
+            if self.fault == "busy" or (self.writes and self.fault == "unreadable"):
                 return httpx.Response(500)
             return httpx.Response(200, json=self.shipment)
         assert request.method == "POST"
@@ -167,6 +167,22 @@ def test_sandbox_consent_and_write_contracts(sandbox, message, ending):
             assert result.json() == {"messages": []}
         assert result.status_code == 200 and "private-link" not in result.text
     assert len(wire.writes) == 1 and wire.writes[0][0].endswith("/" + ending)
+
+
+def test_busy_shipment_check_keeps_the_proposal_for_a_second_yes(sandbox):
+    wire, fresh = sandbox
+    service = fresh()
+    with TestClient(create_app(service)) as client:
+        url = begin(client)
+        client.post(url, json={"text": "tomorrow morning"})
+        wire.fault = "busy"
+        result = client.post(url, json={"text": "yes"})
+        assert result.status_code == 200 and "booked" not in result.text and not wire.writes
+        with service.connect() as db:
+            assert db.execute("SELECT phase FROM conversations").fetchone()["phase"] == "confirm"
+        wire.fault = None
+        assert "2026-12-22" in client.post(url, json={"text": "yes"}).text
+    assert len(wire.writes) == 1
 
 
 def test_nonserviceable_pin_blocks_write(sandbox):

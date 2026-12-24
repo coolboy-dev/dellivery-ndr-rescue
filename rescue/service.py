@@ -122,7 +122,15 @@ class Rescue:
             if phase == "confirm" and words in YES:
                 if case["kind"] != "reattempt" or eligible(case["delivery_day"], today):
                     booking = build_action(case, uuid4())
-                    if self.tms.preflight and self.inspect(booking) != "unchanged":
+                    evidence = "unchanged"
+                    if self.tms.preflight:
+                        try:
+                            evidence = self.gateway.call(booking.tenant, self.tms.inspect, booking)
+                        except Unavailable:
+                            # Nothing was sent. Keep the proposal so the same YES can be retried.
+                            record(db, cid, "tms", "Shipment check unavailable. Nothing sent.")
+                            return reply(db, cid, say(lang, "busy"))
+                    if evidence != "unchanged":
                         # No upstream intent was sent. A fresh human check is needed.
                         db.execute("UPDATE conversations SET phase='handoff' WHERE id=%s", (cid,))
                         record(db, cid, "tms", "Cannot confirm unchanged shipment. Write blocked.")

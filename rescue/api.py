@@ -112,7 +112,10 @@ def create_app(service: Rescue | None = None):
     def readiness():
         # Probe the migrated schema without consuming TMS or model quota.
         try:
-            with psycopg.connect(service.dsn, connect_timeout=2, options="-c statement_timeout=1500") as db:
+            # No startup options: Neon's pooled endpoint (PgBouncer) rejects them. Five
+            # seconds lets a scaled-to-zero Neon compute wake before Render gives up.
+            with psycopg.connect(service.dsn, connect_timeout=5) as db:
+                db.execute("SET statement_timeout = 1500")
                 db.execute("SELECT id FROM conversations LIMIT 0")
         except psycopg.Error:
             return Response(status_code=503)

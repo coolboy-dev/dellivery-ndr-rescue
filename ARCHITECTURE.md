@@ -14,7 +14,7 @@ Neon free Postgres, both in Singapore / ap-southeast-1).
 
 ```mermaid
 flowchart LR
-    C[Customer browser<br>/chat/&lt;token&gt;] -->|form POST| W
+    C[Customer browser<br>/chat/token] -->|form POST| W
     E[Evaluator<br>JSON API] -->|POST /api/eval/...| A
     D[Desk agent<br>/ops, Basic auth] -->|takeover, reply, read-back| W
     subgraph S[One uvicorn process on Render]

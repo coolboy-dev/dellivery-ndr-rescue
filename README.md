@@ -2,13 +2,40 @@
 
 Recover failed cash-on-delivery shipments through a web chat and an operations desk.
 
-**The v1.1 sandbox adapter is connected and tested locally.** The disposable
-demo uses a fake. No public deployment has been made. See the
-[contract and sandbox evidence](docs/sandbox.md) for verified results and gaps.
+**Live: <https://dellivery-ndr-rescue-h8g1.onrender.com>**, connected to the real
+Dellivery v1.1 TMS sandbox. All four write-backs and STOP were checked on the
+deployed URL on 25 December 2026 ([results](#live-checks-on-25-december-2026)).
+The free instance sleeps when idle, so the first request can take about a minute.
 
-[Discovery and measurement](docs/discovery.md) · [20-minute walkthrough](docs/walkthrough.md) · [Offline evidence](docs/evaluation.md) · [Render setup](docs/render.md) · [Gemini test](#test-gemini-from-your-laptop)
+[Architecture](ARCHITECTURE.md) · [Discovery and measurement](docs/discovery.md) · [20-minute walkthrough](docs/walkthrough.md) · [Offline evidence](docs/evaluation.md) · [Sandbox evidence](docs/sandbox.md) · [Render and Neon setup](docs/render.md) · [Gemini test](#test-gemini-from-your-laptop)
 
 [Mobile chat screenshot](docs/screens/customer.png) · [Ops console screenshot](docs/screens/desk.png)
+
+## Live demo and test logins
+
+| What | Where | Login |
+| --- | --- | --- |
+| Ops desk | [/ops](https://dellivery-ndr-rescue-h8g1.onrender.com/ops) | user `desk`, password `7t0pPna7ix86hqwoLbrn3kH4` |
+| Customer chat | From the desk: select a case, then **Open chat** | none (the private link is the credential) |
+| Evaluator API | `POST /api/eval/conversations` | your own sandbox `tms_api_key` in the body |
+
+The desk login is a test credential for a dedicated sandbox tenant with synthetic
+customers only. It sees only that tenant's cases, never an evaluator's.
+
+To try the bot as a customer, sign in to the desk, pick a case marked **Awaiting
+reply** and open its chat. To start from a fresh shipment, create one in your own
+sandbox tenant and call the evaluator API:
+
+```sh
+base=https://dellivery-ndr-rescue-h8g1.onrender.com/api/eval/conversations
+key=YOUR_SANDBOX_KEY   # from POST /v1/sandbox/tenants
+awb=$(curl -sS https://d2fx6o52qv8n2b.cloudfront.net/v1/sandbox/ndr \
+  -H "Authorization: Bearer $key" -H 'Content-Type: application/json' \
+  -d '{"reason_code":"CUSTOMER_NOT_REACHABLE","language":"en","customer_name":"Test"}' \
+  | python3 -c 'import sys,json;print(json.load(sys.stdin)["awb"])')
+curl -sS "$base" -H 'Content-Type: application/json' -d "{\"awb\":\"$awb\",\"tms_api_key\":\"$key\"}"
+# then POST {"text": "tomorrow evening"} and {"text": "yes"} to $base/<conversation_id>/messages
+```
 
 ## Run the local demo
 
@@ -169,6 +196,66 @@ It prompts for the local desk password, changes only synthetic cases and saves
 screenshots under .local. If Chromium is missing, install it with
 `python -m playwright install chromium` after installing the Playwright Python package.
 
+## Live checks on 25 December 2026
+
+Run against the deployed URL and the real sandbox with a dedicated test tenant,
+reading each shipment back from the TMS afterwards. Hidden evaluator conversations
+were not available and are not claimed.
+
+| Case | Bot behaviour | TMS shipment afterwards |
+| --- | --- | --- |
+| Re-attempt, English, "please come early tomorrow" | Proposed 2026-12-26 morning, nothing written before YES, a second YES got no reply | `REATTEMPT_SCHEDULED` once, next attempt 2026-12-26 morning |
+| Address, Hindi, PIN 999999 then 400013 | Rejected the unserviceable PIN, confirmed the full address | `ADDRESS_UPDATED` |
+| Cash not ready, Tamil, pay online | Asked to confirm, then said the payment is still pending | `PAYMENT_LINK_SENT`, payment mode `PREPAID_PENDING` |
+| Refused, Hinglish, send it back | Asked to confirm, then confirmed the return | `RTO_CONFIRMED` |
+| STOP, then "yes" | No reply to either | `CUSTOMER_OPTED_OUT`, `opted_out: true` |
+| New case after that STOP | Normal greeting (opt-out is per shipment) | unchanged |
+
+Also checked: `/healthz` 200, `/ops` 401 without login and 200 with it, the demo
+route 404, `no-store`, CSP and `no-referrer` headers, and Gemini hints answering on
+Render. Turns took 0.2–1.4 s on a warm instance. Cold start was not measured.
+
+## Feature status
+
+| Feature | Status |
+| --- | --- |
+| Evaluator start and message routes | Live, checked on the deployed URL |
+| Re-attempt, address with serviceability check, prepaid link, return | Live, each read back from the TMS |
+| STOP and silence, per shipment | Live |
+| English, Hindi, Hinglish, Tamil | Live; Gemini hints optional, rules decide |
+| Desk: login, tenant-scoped queue, filters, metrics, case history | Live |
+| Desk takeover, desk reply, resume bot, manual read-back | Built and tested ([tests/test_web.py](tests/test_web.py)), not exercised on the live URL |
+| One reminder after an hour of silence, then desk handoff | Built and tested; on Render it runs only while the instance is awake |
+| Lost-response reconciliation, rate budget, Retry-After | Built and tested with fault injection ([tests/test_sandbox.py](tests/test_sandbox.py), [tests/test_reliability.py](tests/test_reliability.py)) |
+| NDR feed polling | Built and tested; off on Render (`POLL_ENABLED=false`) |
+| SMS or WhatsApp, delivery confirmation, payment collection, webhooks | Not built ([why](ARCHITECTURE.md#known-limits)) |
+
+## AI usage log
+
+Commits by `Yug Dhawan` and `coolboy-dev` are the same person, the author.
+
+| When | Tool | Used for | How it was checked |
+| --- | --- | --- | --- |
+| 20–22 Dec | OpenAI Codex (cloud) | First implementation from the author's brief: slice, sandbox adapter, conversation rules, desk, tests, offline replay and docs (the first 14 commits) | 131 tests, 300/300 pilot replay, pilot feed test, sandbox contract notes in [docs/sandbox.md](docs/sandbox.md) |
+| 24–25 Dec | Claude Code (Claude Opus 5.5) | Audit and setup on the author's laptop; hidden-conversation probes; live sandbox probes; the fixes in the 25 Dec commits; GitHub, Render and Neon setup; this README section, [ARCHITECTURE.md](ARCHITECTURE.md) | Each fix has a regression test shown to fail without it; 172 tests and 300/300 replay after every change; live runs above |
+| Runtime | Gemini 3.1 Flash Lite | Optional hints for language, topic, day and slot | Four-language smoke test; rules still decide consent and writes |
+
+What the checks changed:
+
+- A probe found that everyday confirmations ("ok", "theek hai", "ஆமாம்") dropped a
+  pending proposal and that polite opt-outs got answers. Fixed with 19 cases.
+- Live sandbox testing, not the test suite, showed that every sandbox NDR shares one
+  phone number, so a per-phone STOP silenced all later cases. STOP is now per shipment.
+- The original 409 for an unverified write was replaced by 200 with an honest hold
+  message, and a busy pre-write check now keeps the proposal instead of handing off.
+- The first Render deploy failed its health check on Neon's pooled endpoint. The
+  cause was reproduced locally before the fix.
+
+The author chose the scope, supplied all keys privately, chose the hosting, and
+approved every push and deploy. Keys live only in git-ignored local files and
+Render's secret settings. Claude Code ran scripts that read them on the laptop
+but never printed them, and the Git history was scanned clean of secrets.
+
 ## Mandatory features and evidence
 
 | Rubric | Code | Checks |
@@ -199,18 +286,3 @@ STOP, closure, takeover or a write in progress cancels the timer.
 The desk counts unique contacted shipments. Verified actions include return,
 address correction, booking and prepaid link initiation. Booked rescue percentage
 counts only bookings divided by contacted AWBs. No delivery scans are inferred.
-
-## Live smoke checklist · outstanding until deployment
-
-- [ ] After owner approval, create the public GitHub repo after brief unlock,
-      publish only tracked source and configure a single HTTPS service and database.
-- [ ] Run migrations, set the sandbox and evaluator flags, disable the demo,
-      configure secrets and check that the authenticated desk is tenant-scoped.
-- [ ] Use a fresh sandbox AWB from the owner's test key. Start without login or
-      extra headers, change a slot, inspect TMS before confirmation, confirm once
-      and verify exactly one matching event and the correct next attempt.
-- [ ] Compare the deployed browser and evaluator histories. Exercise PIN
-      correction, four languages, takeover, one reminder, opt-out, RTO and
-      prepaid pending status. Simulate network failures only in local tests.
-- [ ] Check the public link and all M1–M6 evidence before the owner submits by
-      **27 December 2026, 11:59 p.m. IST**. A local pass earns no live proof.

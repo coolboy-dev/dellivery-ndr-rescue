@@ -1,0 +1,13 @@
+{
+  "_note": "Example policies for the pilot, not confirmed with the brands. Unlisted brands use default.",
+  "default": {
+    "tone": "friendly",
+    "actions": ["reattempt", "address_update", "prepaid", "rto"],
+    "languages": ["en", "hi", "hinglish", "ta"]
+  },
+  "brands": {
+    "Wakefit": {"actions": ["reattempt", "address_update", "prepaid"]},
+    "Bombay Shaving Co": {"tone": "formal"},
+    "Plum": {"languages": ["en", "hi", "hinglish"]}
+  }
+}

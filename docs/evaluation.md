@@ -28,6 +28,29 @@ We kept the same scoring rule and never count a handoff as a completed switch.
 | Customer refused | 45 | 45 | 0 |
 | Cash not ready | 37 | 37 | 0 |
 
+## Cost per rescued shipment
+
+The same replay counts every customer message that would reach the model (the
+deterministic rules call it for any turn with allowlisted delivery words) and
+estimates its tokens from the exact request payload, at about four characters
+per token.
+
+| Item | Value |
+| --- | --- |
+| Model calls in 300 conversations | 217 |
+| Input tokens, estimated | about 62,700 (schema and instructions dominate) |
+| Output tokens, assumed | 30 per call |
+| Price, Gemini 3.1 Flash-Lite paid Standard tier | $0.25 input, $1.50 output per 1M tokens (Google pricing page, 27 Dec 2026) |
+| Total model cost, paid tier | $0.025 |
+| Rescued shipments (re-attempt, address, prepaid) | 183 |
+| **₹ per rescued shipment, paid tier** | **≈ ₹0.012** at an assumed ₹86 per USD |
+| ₹ per rescued shipment, as deployed | ₹0 (Gemini free tier, Render and Neon free plans) |
+
+A return costs the brand ₹150–200, so model cost is negligible. The real costs
+are not in this number: desk time for handoffs, the re-attempt itself, and paid
+hosting at scale. The free tier may use inputs to improve Google products, which
+is why only allowlisted words are sent. Change the rate with `--inr-per-usd`.
+
 ## How to reproduce
 
 Use the [README commands](../README.md#verify). The attached ZIP and the

@@ -8,8 +8,9 @@ from psycopg.types.json import Jsonb
 from pydantic import SecretStr
 
 from .contact import Turn, lock_contact, record, remind_one, reply, suppress, sync_stop
+from .brands import language_for, policy
 from .copy import LANGS, opening, say
-from .dialogue import propose, safe_text
+from .dialogue import Proposal, propose, safe_text
 from .feed import Feed
 from .slots import eligible, today_ist
 from .tms import Booking, Gateway, TransientFailure, Unavailable
@@ -61,7 +62,15 @@ class Rescue:
         if not event or event["reason"] not in REASONS:
             return None
         ndr = event["ndr_id"]
-        lang = event["preferred"] if event["preferred"] in LANGS else "en"
+        brand = event.get("brand")
+        lang = language_for(brand, event["preferred"] if event["preferred"] in LANGS else "en")
+
+        def greeting():
+            text = opening(event["reason"], lang)
+            if brand:
+                text = say(lang, "greet_" + policy(brand)["tone"], brand=brand) + " " + text
+            return text
+
         contact = event["contact_ref"] or awb
         with self.connect() as db:
             lock_contact(db, tenant, contact)
@@ -70,11 +79,11 @@ class Rescue:
                 return None
             cid = uuid4()
             created = db.execute(
-                """INSERT INTO conversations (id,tenant,ndr_id,awb,phase,reason,language,contact_ref,remind_at,unread_opening,city,attempted_at)
-                   VALUES (%s,%s,%s,%s,'collect',%s,%s,%s,now()+interval '1 hour',%s,%s,%s)
+                """INSERT INTO conversations (id,tenant,ndr_id,awb,phase,reason,language,contact_ref,remind_at,unread_opening,city,attempted_at,brand)
+                   VALUES (%s,%s,%s,%s,'collect',%s,%s,%s,now()+interval '1 hour',%s,%s,%s,%s)
                    ON CONFLICT (tenant, ndr_id) DO NOTHING""",
                 (cid, tenant, ndr, awb, event["reason"], lang, contact, background,
-                 event["city"], event["attempted_at"]),
+                 event["city"], event["attempted_at"], brand),
             )
             if not created.rowcount:
                 prior = db.execute(
@@ -85,12 +94,12 @@ class Rescue:
                 if prior["unread_opening"] and not background:
                     db.execute("UPDATE conversations SET unread_opening=false WHERE id=%s",
                                (prior["id"],))
-                    return prior["id"], [opening(event["reason"], lang)]
+                    return prior["id"], [greeting()]
                 return prior["id"], []
             db.execute("""INSERT INTO timeline (conversation_id, actor, detail, occurred_at)
                           VALUES (%s, 'tms', %s, coalesce(%s, clock_timestamp()))""",
                        (cid, event["reason"], event["attempted_at"]))
-            return cid, reply(db, cid, opening(event["reason"], lang)).messages
+            return cid, reply(db, cid, greeting()).messages
 
     def turn(self, cid: UUID, text: str):
         words = normal(text)
@@ -108,7 +117,8 @@ class Rescue:
                 action = suppress(db, case)
                 # One acknowledgement in the customer's language, then silence for good.
                 lang = language(words, case["language"])
-                ack = reply(db, cid, say(case["language"] if lang == "en" else lang, "stopped"))
+                lang = language_for(case["brand"], case["language"] if lang == "en" else lang, case["language"])
+                ack = reply(db, cid, say(lang, "stopped"))
                 db.commit()  # Local silence does not depend on upstream availability.
                 synced = sync_stop(self, case, action) if action else Turn([])
                 return Turn(ack.messages, synced.needs_review)
@@ -155,6 +165,12 @@ class Rescue:
                 return ok
 
             choice = propose(case, text, today, check_pin)
+            rules = policy(case["brand"])
+            choice.language = language_for(case["brand"], choice.language, case["language"])
+            if choice.phase == "confirm" and choice.kind not in rules["actions"]:
+                # The brand does not allow the bot to confirm this action. A person decides.
+                record(db, cid, "system", f"{choice.kind} not allowed for this brand")
+                choice = Proposal(choice.language, "not_allowed", "handoff", choice.kind)
             # Every question restarts the no-reply timer; remind_one allows one reminder in total.
             db.execute("""UPDATE conversations SET phase=%s, kind=%s, language=%s,
                           delivery_day=%s, slot=%s, details=%s,

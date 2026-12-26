@@ -18,7 +18,7 @@ from rescue.tms import Unavailable
 ROOT = "/api/eval/conversations"
 KEY = "synthetic-eval-credential"
 EVENT = {
-    "awb": "CASE-123", "ndr_id": "ndr-123", "status": "open",
+    "awb": "CASE-123", "ndr_id": "ndr-123", "status": "open", "brand": "Snitch",
     "reason_code": "CUSTOMER_NOT_REACHABLE", "attempted_at": "2026-12-20T07:30:00Z",
     "customer": {"preferred_language": "ta", "phone": "9000000000"},
     "address": {"city": "Bengaluru", "line1": "Private street"},
@@ -265,3 +265,16 @@ def test_try_page_opens_a_fresh_case_on_the_owner_tenant_only(sandbox):
         assert "Be the customer" not in client.get("/").text
         assert client.post("/try/CUSTOMER_NOT_REACHABLE", headers=browser,
                            json={"text": "en"}).status_code == 404
+
+
+def test_brand_from_the_tms_reaches_the_greeting_and_the_desk(sandbox):
+    wire, fresh = sandbox
+    with TestClient(create_app(fresh())) as client:
+        begin(client)
+    service = fresh(KEY)
+    service.poll_once(service.tms.owner)
+    with service.connect() as db:
+        assert db.execute("SELECT brand FROM conversations").fetchone()["brand"] == "Snitch"
+        assert db.execute("SELECT brand FROM ndr_events").fetchone()["brand"] == "Snitch"
+        greeting = db.execute("SELECT detail FROM timeline WHERE actor='bot' ORDER BY seq").fetchone()["detail"]
+    assert greeting.startswith("Snitch சார்பாக வணக்கம்!")

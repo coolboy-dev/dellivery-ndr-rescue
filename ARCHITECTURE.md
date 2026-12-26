@@ -73,6 +73,7 @@ rate-limit budget and timers, so a restart loses nothing.
 | [dialogue.py](rescue/dialogue.py) | The phase machine: what to ask or propose next |
 | [understand.py](rescue/understand.py) | Deterministic language, YES, STOP, abuse, date and address rules |
 | [model.py](rescue/model.py) | Optional Gemini or OpenAI-compatible hint with JSON Schema output |
+| [brands.py](rescue/brands.py), [brands.json](rescue/brands.json) | Per-brand greeting tone, actions the bot may confirm, reply languages |
 | [contact.py](rescue/contact.py) | Timeline, opt-out (suppression) and the one-reminder rule |
 | [tms.py](rescue/tms.py) | Gateway: per-tenant budget, retries with jitter, Retry-After |
 | [sandbox.py](rescue/sandbox.py) | Real TMS client, encrypted credentials, tenant alias |
@@ -85,9 +86,9 @@ rate-limit budget and timers, so a restart loses nothing.
 
 | Table | One row per | Key columns |
 | --- | --- | --- |
-| `conversations` | NDR case (`UNIQUE (tenant, ndr_id)`) | `phase`, `language`, `reason`, `delivery_day`, `slot`, `details` (address draft), `action_id` (unique), `chat_id` (private link token), `stopped`, `owned` (desk took over), `remind_at`, `reminded_at`, `check_after` (next read-back), `opened_at`, `resolved_at` |
+| `conversations` | NDR case (`UNIQUE (tenant, ndr_id)`) | `phase`, `language`, `reason`, `brand`, `delivery_day`, `slot`, `details` (address draft), `action_id` (unique), `chat_id` (private link token), `stopped`, `owned` (desk took over), `remind_at`, `reminded_at`, `check_after` (next read-back), `opened_at`, `resolved_at` |
 | `timeline` | Event in a case | `seq`, `conversation_id`, `actor` (customer, bot, tms, system, operator), `detail`, `public_message` |
-| `ndr_events` | NDR seen in the feed or lookup | `tenant`, `ndr_id`, `awb`, `reason`, `preferred` language, `contact_ref`, `city`, `attempted_at` |
+| `ndr_events` | NDR seen in the feed or lookup | `tenant`, `ndr_id`, `awb`, `brand`, `reason`, `preferred` language, `contact_ref`, `city`, `attempted_at` |
 | `suppressions` | Opted-out contact | `tenant`, `contact_ref` (the AWB in sandbox mode), `action_id`, `verified` (TMS opt-out read back) |
 | `tms_budget` | Tenant | `requests` (timestamps in the last minute), `blocked_until` (from Retry-After) |
 | `feed_progress` | Tenant | `next_page` checkpoint |
@@ -114,6 +115,7 @@ Every 5 seconds, while the process is awake, it:
 | Choice | Why | Cost |
 | --- | --- | --- |
 | Rules decide, the model only hints | Hidden test conversations must never trigger a write the customer did not confirm. Rules are testable and free. | Unusual phrasing can fall through to a clarifying question. Gemini helps with phrasing, never with consent. |
+| Brand policy in a JSON file, checked at startup | A bad rule fails the deploy instead of a live chat. Forbidden actions go to the desk, never to the TMS. | Changing a brand needs a deploy; a desk editor would need auth and audit. |
 | Exact-match YES | "yes but not tomorrow" must not book. | Long confirmations ask once more. |
 | Idempotency key + read-back before claiming success | The TMS can time out after a write succeeded. Read-back is the only proof. | An extra read per write, against a 30/min budget. |
 | PostgreSQL for budget, timers and locks | One less service to run on a free plan. A restart loses nothing. | Every turn touches the database; slower than Redis at scale. |

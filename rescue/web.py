@@ -12,6 +12,7 @@ from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field, SecretStr
 
 from .copy import LANGS
+from .brands import policy
 from .dialogue import Proposal
 from .sandbox import Sandbox
 from .slots import eligible
@@ -44,12 +45,13 @@ def quick_replies(case, today):
         return [(YES[lang], YES[lang])]
     if case["phase"] != "collect" or case["reason"] == "ADDRESS_ISSUE":
         return []
+    allowed = policy(case.get("brand"))["actions"]  # never offer what the brand forbids
     days = [today + timedelta(days=n) for n in (1, 2, 3) if eligible(today + timedelta(days=n), today)]
     chips = [(f"{day:%a %d %b} · {word}", f"{day.isoformat()} {word}")
-             for day in days[:2] for word in SLOT_WORDS[lang]]
-    if case["reason"] == "CUSTOMER_REFUSED":
+             for day in days[:2] for word in SLOT_WORDS[lang]] if "reattempt" in allowed else []
+    if case["reason"] == "CUSTOMER_REFUSED" and "rto" in allowed:
         chips.insert(0, (RETURN[lang], RETURN[lang]))
-    if case["reason"] == "COD_NOT_READY":
+    if case["reason"] == "COD_NOT_READY" and "prepaid" in allowed:
         chips.insert(0, (PREPAID[lang], PREPAID[lang]))
     return chips
 

@@ -16,6 +16,7 @@ class Event:
     contact_ref: str | None = None
     city: str | None = None
     attempted_at: datetime | None = None
+    brand: str | None = None
 
 
 @dataclass(frozen=True)

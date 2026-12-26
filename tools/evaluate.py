@@ -10,13 +10,40 @@ from pathlib import Path
 import pgserver
 from pydantic import SecretStr
 
+from rescue import understand
 from rescue.copy import TEXT
 from rescue.fake import LocalFake
 from rescue.migrate import migrate
+from rescue.model import approved_words, build_payload
 from rescue.service import Rescue
 from rescue.tms import Event
 
 TODAY = date(2026, 12, 21)  # Monday, so +1 through +3 are eligible
+# Gemini 3.1 Flash-Lite paid Standard tier, USD per 1M tokens, from
+# https://ai.google.dev/gemini-api/docs/pricing on 27 Dec 2026. The free tier is $0.
+PRICE_IN, PRICE_OUT = 0.25, 1.50
+OUTPUT_TOKENS = 30  # one Hint JSON object, about 90 characters
+RESCUED = {"reattempt", "address_update", "prepaid"}  # the parcel stays out of RTO
+calls = []
+
+
+def count_model_call(text):
+    """Offline stand-in for suggest(): record what would be sent, return no hint."""
+    words = approved_words(text)
+    if words:
+        # ponytail: ~4 characters per token. Use Gemini countTokens for an exact bill.
+        calls.append(len(json.dumps(build_payload(words, "gemini-3.1-flash-lite"), ensure_ascii=False)) / 4)
+    return None
+
+
+def cost(outcomes, inr_per_usd):
+    rescued = sum(outcomes[a] for a in RESCUED)
+    usd = (sum(calls) * PRICE_IN + len(calls) * OUTPUT_TOKENS * PRICE_OUT) / 1e6
+    return {"model_calls": len(calls), "input_tokens_estimate": round(sum(calls)),
+            "rescued": rescued, "usd_paid_tier": round(usd, 6), "inr_per_usd_assumed": inr_per_usd,
+            "inr_per_rescue_paid_tier": round(usd * inr_per_usd / rescued, 4) if rescued else None,
+            "inr_per_rescue_free_tier": 0,
+            "excluded": "Render and Neon free plans (Rs 0), desk staff time, re-attempt freight"}
 
 
 def replay(dsn, number, reason, turns):
@@ -74,7 +101,9 @@ def compare(gold, actual):
     return ""
 
 
-def evaluate(dsn, source):
+def evaluate(dsn, source, inr_per_usd=86.0):
+    understand.suggest = count_model_call  # count would-be Gemini calls; stay offline
+    calls.clear()
     groups = {"language": {}, "reason_code": {}, "action": {}}
     errors = []
     outcomes = Counter()
@@ -98,18 +127,21 @@ def evaluate(dsn, source):
                 counts = groups[dimension].setdefault(label, Counter(total=0, errors=0))
                 counts.update(total=1, errors=int(bool(error)))
     return {"total": total, "correct": total - len(errors), "groups": groups,
-            "observed": outcomes, "final_language": [language_hits, language_count], "errors": errors}
+            "observed": outcomes, "final_language": [language_hits, language_count], "errors": errors,
+            "cost": cost(outcomes, inr_per_usd)}
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("samples", type=Path)
+    parser.add_argument("--inr-per-usd", type=float, default=86.0,
+                        help="exchange-rate assumption for the cost report")
     args = parser.parse_args()
     for key in ("GEMINI_API_KEY", "GEMINI_MODEL", "NDR_MODEL", "OPENAI_API_KEY"):
         os.environ.pop(key, None)
     server = pgserver.get_server(tempfile.mkdtemp(), cleanup_mode="delete")
     try:
         migrate(server.get_uri())
-        print(json.dumps(evaluate(server.get_uri(), args.samples), indent=2))
+        print(json.dumps(evaluate(server.get_uri(), args.samples, args.inr_per_usd), indent=2))
     finally:
         server.cleanup()

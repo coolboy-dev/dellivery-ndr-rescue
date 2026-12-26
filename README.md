@@ -247,6 +247,8 @@ page (about 2,000 contacted within a few minutes).
 | One reminder after an hour of silence, then desk handoff | Built and tested; on Render it runs only while the instance is awake |
 | Lost-response reconciliation, rate budget, Retry-After | Built and tested with fault injection ([tests/test_sandbox.py](tests/test_sandbox.py), [tests/test_reliability.py](tests/test_reliability.py)) |
 | NDR feed polling (pagination, checkpoint) | Live on Render (`POLL_ENABLED=true`) for the desk tenant |
+| G1 Eval harness: 300/300 outcomes and ₹ cost per rescued shipment | Built ([results](docs/evaluation.md#cost-per-rescued-shipment)) |
+| G2 Per-brand tone, allowed actions and languages ([brands.json](rescue/brands.json)) | Built and tested ([tests/test_brands.py](tests/test_brands.py)); live after the next deploy |
 | SMS or WhatsApp, delivery confirmation, payment collection, webhooks | Not built ([why](ARCHITECTURE.md#known-limits)) |
 
 ## AI usage log

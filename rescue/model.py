@@ -34,8 +34,8 @@ GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/openai/chat/compl
 OPENAI_URL = "https://api.openai.com/v1/chat/completions"
 
 
-def request_hint(words, *, key, url, model):
-    payload = {
+def build_payload(words, model):
+    return {
         "model": model,
         "messages": [
             {"role": "system", "content": (
@@ -49,6 +49,10 @@ def request_hint(words, *, key, url, model):
             "name": "delivery_hint", "strict": True, "schema": Hint.model_json_schema()
         }},
     }
+
+
+def request_hint(words, *, key, url, model):
+    payload = build_payload(words, model)
     if url == OPENAI_URL:
         payload["store"] = False
     response = httpx.post(url, timeout=4, headers={"Authorization": f"Bearer {key}"}, json=payload)

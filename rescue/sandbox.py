@@ -111,9 +111,12 @@ class Sandbox:
             stamp = datetime.fromisoformat(item["attempted_at"]) if item.get("attempted_at") else None
             if stamp and not stamp.tzinfo:
                 raise Unavailable
+            brand = item.get("brand")
+            if brand is not None and (not isinstance(brand, str) or len(brand) > 80):
+                raise Unavailable
             return Event(item["ndr_id"], awb, item["reason_code"],
                          customer.get("preferred_language") or "en", contact,
-                         item["address"]["city"], stamp)
+                         item["address"]["city"], stamp, brand)
         except (KeyError, TypeError, ValueError, AttributeError):
             raise Unavailable from None
 

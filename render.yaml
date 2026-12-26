@@ -21,7 +21,7 @@ services:
       - key: DEMO_ENABLED
         value: "false"
       - key: POLL_ENABLED
-        value: "false"
+        value: "true"
       - key: TMS_VAULT_KEY
         sync: false
       - key: TMS_API_KEY

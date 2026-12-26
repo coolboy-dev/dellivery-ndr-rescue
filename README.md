@@ -220,20 +220,33 @@ Also checked: `/healthz` 200, `/ops` 401 without login and 200 with it, the demo
 route 404, `no-store`, CSP and `no-referrer` headers, and Gemini hints answering on
 Render. Turns took 0.2–1.4 s on a warm instance. Cold start was not measured.
 
+### Second live run · 26 December 2026 (commit 44c64c9, polling on)
+
+| Case | Result | TMS afterwards |
+| --- | --- | --- |
+| Home page, Hindi, tapped `2026-12-28 सुबह` then `हाँ` | Booked; the date shows in the chat history | `REATTEMPT_SCHEDULED`, 2026-12-28 morning |
+| `STOP` in a Tamil chat, then `yes`, then `STOP` | One Tamil acknowledgement, then nothing | `opted_out: true` |
+| `STOP🛑`, `Please do not send any more messages` | One acknowledgement each | `opted_out: true` |
+| `Stop the return, deliver tomorrow`, `No return please` | Asked what the customer wants; no opt-out, no return | unchanged |
+| `Day after tomorrow at 5pm`, then `yes` | Proposed and booked the evening slot | `REATTEMPT_SCHEDULED`, 2026-12-28 evening |
+
+With `POLL_ENABLED=true` the desk ingested the owner tenant's open NDRs page by
+page (about 2,000 contacted within a few minutes).
+
 ## Feature status
 
 | Feature | Status |
 | --- | --- |
 | Evaluator start and message routes | Live, checked on the deployed URL |
 | Re-attempt, address with serviceability check, prepaid link, return | Live, each read back from the TMS |
-| STOP: one acknowledgement in the customer's language, then silence, per shipment | Built and tested; the live run on 25 Dec predates the acknowledgement |
+| STOP: one acknowledgement in the customer's language, then silence, per shipment | Live |
 | English, Hindi, Hinglish, Tamil | Live; Gemini hints optional, rules decide |
 | One-page try-it flow with tap-to-send replies in four languages | Live |
 | Desk: login, tenant-scoped queue, filters, metrics, case history | Live |
 | Desk takeover, desk reply, resume bot, manual read-back | Built and tested ([tests/test_web.py](tests/test_web.py)), not exercised on the live URL |
 | One reminder after an hour of silence, then desk handoff | Built and tested; on Render it runs only while the instance is awake |
 | Lost-response reconciliation, rate budget, Retry-After | Built and tested with fault injection ([tests/test_sandbox.py](tests/test_sandbox.py), [tests/test_reliability.py](tests/test_reliability.py)) |
-| NDR feed polling | Built and tested; off on Render (`POLL_ENABLED=false`) |
+| NDR feed polling (pagination, checkpoint) | Live on Render (`POLL_ENABLED=true`) for the desk tenant |
 | SMS or WhatsApp, delivery confirmation, payment collection, webhooks | Not built ([why](ARCHITECTURE.md#known-limits)) |
 
 ## AI usage log

@@ -106,7 +106,7 @@ Every 5 seconds, while the process is awake, it:
 
 - re-reads one stale `verifying` case (`FOR UPDATE SKIP LOCKED`, a 2-minute lease);
 - sends one due reminder, or hands a silent case to the desk an hour after the reminder;
-- polls the owner's NDR feed if `POLL_ENABLED=true` (off on Render);
+- polls the owner's NDR feed if `POLL_ENABLED=true` (on in the live deployment);
 - deletes expired evaluator credentials every 10 minutes.
 
 ## Trade-offs

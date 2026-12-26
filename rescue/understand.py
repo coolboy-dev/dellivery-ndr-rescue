@@ -15,10 +15,12 @@ YES = {"yes", "yes please", "yes correct", "confirm", "confirmed", "yes confirm"
        "ठीक है", "सही है",
        "ஆம்", "ஆம் சரி", "சரி", "ஆமாம்", "ஆமா", "சரிதான்", "சரி தான்", "ஆம் சரிதான்"}
 STOP = re.compile(
-    r"^(?:please )?(?:stop|unsubscribe|opt out|मैसेज बंद करें|मैसेज बंद करो|संदेश बंद करें"
-    r"|நிறுத்து(?:ங்கள்)?)(?:[\s?;:–-].*)?$"
+    r"^(?:please )?(?:stop(?! (?:the |my |this )?(?:return|rto|cancel|deliver|order|parcel))"
+    r"|unsubscribe|opt out|मैसेज बंद करें|मैसेज बंद करो|संदेश बंद करें"
+    r"|நிறுத்து(?:ங்கள்)?)(?:\W.*)?$"
     r"|(?:please )?(?:do not|don't) (?:message|text|contact|call) me(?: again)?(?: please)?"
     r"|(?:please )?no more (?:messages|texts|msgs)(?: please)?"
+    r"|(?:please )?(?:do not|don't) send (?:me )?(?:any ?more |any |more )?(?:messages|texts|msgs|sms)(?: please)?"
     r"|(?:please )?(?:mujhe )?(?:messages?|sms|msg)"
     r"(?:(?: bhejna)? band (?:karo|kijiye|kar do)| mat (?:bhejo|bhejiye|karo|kijiye))"
     r"|band karo|बंद करो"
@@ -56,7 +58,8 @@ RETURN = (r"\b(?:return|cancel|refuse|refused|reject|wapas|vaapas)\b|never order
           r"रद्द|वापस|नहीं चाहिए|ऑर्डर नहीं|ரத்து|ஆர்டர் செய்யவில்லை|திருப்பி|வேண்டாம்")
 PREPAID = r"prepaid|\bupi\b|pay online|online pay(?:ment)?|ऑनलाइन|ஆன்லைனில்"
 UNCLEAR = (r"maybe|perhaps|\bnoon\b|not sure|instead of|\bor\b|don't (?:want to )?(?:cancel|return|deliver)|"
-           r"do not (?:want to )?(?:cancel|return|deliver)|not (?:today|tomorrow|now)|no thanks|शायद|வேண்டாமா")
+           r"do not (?:want to )?(?:cancel|return|deliver)|not (?:today|tomorrow|now)|no thanks|शायद|வேண்டாமா"
+           r"|\bno (?:need to )?(?:return|cancel)\b|\bnot (?:return|cancel)\b|\bstop the return\b")
 # A partial slot may inherit a date. Reject unsupported qualifiers before merging.
 UNSUPPORTED_TIME = (
     r"\bnext (?:week|month|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b"
@@ -112,7 +115,7 @@ def name_times(words):
     """Rewrite "tonight", "this evening" and one plain clock time as slot words."""
     words = re.sub(r"\btonight\b", "today evening", words)
     words = re.sub(r"\bthis (morning|afternoon|evening)\b", r"today \1", words)
-    if re.search(r"\b(?:after|before|between|by|till|until|from)\b", words):
+    if re.search(r"\b(?:after|before|between|by|till|until|from)\b", words.replace("day after tomorrow", "")):
         return words  # a range is not one slot; leave it to UNSUPPORTED_TIME
 
     def slot(match):

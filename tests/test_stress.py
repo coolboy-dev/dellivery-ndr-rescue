@@ -69,6 +69,7 @@ def test_common_confirmations_book_once(send, service, yes):
     "messages mat bhejo", "मैसेज मत भेजो", "செய்தி அனுப்ப வேண்டாம்",
     "no more messages", "message mat karo", "mujhe message mat bhejo", "मुझे मैसेज मत करो",
     "बंद करो", "நிறுத்துங்கள்", "எனக்கு மெசேஜ் அனுப்ப வேண்டாம்",
+    "STOP🛑", "Please do not send any more messages", "don't send me sms",
 ])
 def test_opt_out_overrides_confirmation(send, service, monkeypatch, text):
     turn = send()
@@ -133,3 +134,21 @@ def test_pin_correction_does_not_replace_house(send, service, bad):
     turn("yes")
     (action,) = service.tms.actions.values()
     assert action.details == {"line1": "Flat 3, Hill Road", "landmark": "Museum", "pincode": "400021"}
+
+
+@pytest.mark.parametrize("text", ["Stop the return, deliver tomorrow", "No return please",
+                                  "No need to cancel", "stop my order"])
+def test_negated_return_or_delivery_stop_is_neither_return_nor_opt_out(send, service, text):
+    turn = send("CUSTOMER_REFUSED")
+    assert turn(text)  # the bot answers and asks again
+    case = state(service)
+    assert not case["stopped"] and case["phase"] == "collect"
+    assert not service.tms.opted_out and not service.tms.actions
+
+
+def test_day_after_tomorrow_with_clock_time_names_a_slot(send, service):
+    turn = send()
+    assert "2026-12-23" in turn("Day after tomorrow at 5pm")[0]
+    turn("yes")
+    (action,) = service.tms.actions.values()
+    assert (action.day, action.slot) == (date(2026, 12, 23), "evening")

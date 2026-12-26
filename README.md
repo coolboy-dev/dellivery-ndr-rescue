@@ -233,6 +233,18 @@ Render. Turns took 0.2–1.4 s on a warm instance. Cold start was not measured.
 With `POLL_ENABLED=true` the desk ingested the owner tenant's open NDRs page by
 page (about 2,000 contacted within a few minutes).
 
+### Third live run · 27 December 2026 (commit a7b089f)
+
+| Case | Result |
+| --- | --- |
+| Refused, Wakefit, "return it" (English and Hinglish) | Greeting "Hi from Wakefit!"; return handed to the desk; TMS unchanged |
+| Desk takeover | Desk took over and replied; the customer's next message got no bot reply; after release the bot proposed a slot |
+| Desk message with "refund" | Rejected with 422 |
+
+`POST /v1/sandbox/ndr` ignores a requested brand and returned Wakefit for every
+new test shipment, so other brands' tone and language rules are verified in
+[tests/test_brands.py](tests/test_brands.py), not live.
+
 ## Feature status
 
 | Feature | Status |
@@ -243,12 +255,13 @@ page (about 2,000 contacted within a few minutes).
 | English, Hindi, Hinglish, Tamil | Live; Gemini hints optional, rules decide |
 | One-page try-it flow with tap-to-send replies in four languages | Live |
 | Desk: login, tenant-scoped queue, filters, metrics, case history | Live |
-| Desk takeover, desk reply, resume bot, manual read-back | Built and tested ([tests/test_web.py](tests/test_web.py)), not exercised on the live URL |
+| Desk takeover, desk reply, resume bot | Live (27 Dec run) |
+| Desk manual read-back of a review case | Built and tested ([tests/test_web.py](tests/test_web.py)) |
 | One reminder after an hour of silence, then desk handoff | Built and tested; on Render it runs only while the instance is awake |
 | Lost-response reconciliation, rate budget, Retry-After | Built and tested with fault injection ([tests/test_sandbox.py](tests/test_sandbox.py), [tests/test_reliability.py](tests/test_reliability.py)) |
 | NDR feed polling (pagination, checkpoint) | Live on Render (`POLL_ENABLED=true`) for the desk tenant |
 | G1 Eval harness: 300/300 outcomes and ₹ cost per rescued shipment | Built ([results](docs/evaluation.md#cost-per-rescued-shipment)) |
-| G2 Per-brand tone, allowed actions and languages ([brands.json](rescue/brands.json)) | Built and tested ([tests/test_brands.py](tests/test_brands.py)); live after the next deploy |
+| G2 Per-brand tone, allowed actions and languages ([brands.json](rescue/brands.json)) | Live for Wakefit; other brands tested offline ([tests/test_brands.py](tests/test_brands.py)) |
 | SMS or WhatsApp, delivery confirmation, payment collection, webhooks | Not built ([why](ARCHITECTURE.md#known-limits)) |
 
 ## AI usage log

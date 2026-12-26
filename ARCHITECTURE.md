@@ -43,7 +43,7 @@ rate-limit budget and timers, so a restart loses nothing.
    (evaluator) both call `Rescue.turn()` in [service.py](rescue/service.py). The row is
    locked with `SELECT ... FOR UPDATE`, so two messages for one case cannot interleave.
 2. **Read the words.** [understand.py](rescue/understand.py) checks, in order: STOP
-   (silence forever for this shipment), abuse, an exact-match YES, then intent, date
+   (one acknowledgement, then silence forever for this shipment), abuse, an exact-match YES, then intent, date
    and slot, address parts and PIN. If `GEMINI_API_KEY` is set, [model.py](rescue/model.py)
    may add a hint (language, topic, day offset, slot). Only allowlisted delivery words
    are sent, never names, phone numbers or addresses. A slow or invalid answer is ignored.

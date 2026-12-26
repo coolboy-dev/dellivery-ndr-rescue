@@ -168,7 +168,8 @@ def test_sandbox_consent_and_write_contracts(sandbox, message, ending):
             assert not wire.writes
             result = client.post(url, json={"text": "yes"})
         else:
-            assert result.json() == {"messages": []}
+            (ack,) = result.json()["messages"]  # Tamil chat, so the acknowledgement is Tamil
+            assert ack["text"].startswith("சரி") and client.post(url, json={"text": "yes"}).json() == {"messages": []}
         assert result.status_code == 200 and "private-link" not in result.text
     assert len(wire.writes) == 1 and wire.writes[0][0].endswith("/" + ending)
 

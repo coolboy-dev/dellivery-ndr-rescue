@@ -4,6 +4,7 @@ from unittest.mock import Mock
 import pytest
 from pydantic import SecretStr
 
+from rescue.copy import TEXT
 from rescue.contact import Turn
 from rescue.model import approved_words
 from rescue.service import Rescue
@@ -189,7 +190,9 @@ def test_optout_command_does_not_call_model(service, monkeypatch, message):
     cid, _ = start(service)
     hint = Mock()
     monkeypatch.setattr("rescue.understand.suggest", hint)
-    assert service.turn(cid, message).messages == []
+    (ack,) = service.turn(cid, message).messages
+    assert ack in TEXT["stopped"]
+    assert service.turn(cid, "yes").messages == []
     hint.assert_not_called()
     assert state(service)["stopped"] and service.tms.opted_out
 

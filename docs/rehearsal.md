@@ -44,7 +44,7 @@ to rules. Show the separate Gemini probe result only if you ran it.
 **“What did your own tests catch?”** A Tamil message asking us to stop could
 previously enter return confirmation. That made a later yes dangerous. Send
 `return the parcel`, then `செய்தி அனுப்ப வேண்டாம்`, then `yes` on a fresh case.
-The last two turns must be silent. The only upstream action is opt-out.
+The opt-out gets one acknowledgement and the final yes gets nothing. The only upstream action is opt-out.
 Point to [the regression test](../tests/test_stress.py).
 
 **“Why did the agent miss a reminder?”** An accepted reply cancels it.

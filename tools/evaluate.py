@@ -48,7 +48,7 @@ def replay(dsn, number, reason, turns):
         if action.details:
             result.update(action.details)
             result["rejected_pin"] = any(m in TEXT["pin"] for m in messages)
-    elif case["stopped"] and fake.opted_out and not messages:
+    elif case["stopped"] and fake.opted_out and len(messages) == 1 and messages[0] in TEXT["stopped"]:
         result["action"] = "opt_out"
     elif case["phase"] == "handoff" and case["kind"] == "prepaid":
         result["action"] = "prepaid_request"

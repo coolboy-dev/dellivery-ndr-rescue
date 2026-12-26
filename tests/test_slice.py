@@ -84,10 +84,12 @@ def test_replacement_and_ambiguous_turn(client, service):
     assert (booking.day, booking.slot) == (date(2026, 12, 22), "morning")
 
 
-def test_stop_is_silent(client, service):
+def test_stop_is_acknowledged_once_then_silent(client, service):
     cid = start(client).json()["conversation_id"]
     send(client, cid, "tomorrow morning")
-    for text in ["  sToP ", "yes", "today evening"]:
+    assert send(client, cid, "  sToP ").json() == {
+        "messages": [{"text": "Done. You won't get any more messages about this delivery."}]}
+    for text in ["yes", "today evening", "STOP"]:
         assert send(client, cid, text).json() == {"messages": []}
     assert not service.tms.bookings
 

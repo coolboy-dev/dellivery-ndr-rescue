@@ -4,6 +4,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from rescue.copy import TEXT
 from rescue.model import Hint
 from rescue.tms import Event
 
@@ -76,7 +77,8 @@ def test_opt_out_overrides_confirmation(send, service, monkeypatch, text):
     turn("return the parcel")
     hint = Mock()
     monkeypatch.setattr("rescue.understand.suggest", hint)
-    assert turn(text) == turn("yes") == []
+    (ack,) = turn(text)
+    assert ack in TEXT["stopped"] and turn("yes") == turn(text) == []
     hint.assert_not_called()
     assert service.tms.opted_out and not service.tms.actions
     assert state(service)["remind_at"] is None

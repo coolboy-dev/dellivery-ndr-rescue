@@ -50,8 +50,8 @@ language, reason and action, with IDs and differences for failures.
   and 31 prepaid switches require a verified fake write.
 - The remaining matches comprise 21 one-reminder handoffs, 15 opt-outs, 20 polite
   closures, 18 redirects and 17 refusals to make a commercial promise.
-- The opt-out samples ask for a one-time acknowledgement. The brief and user
-  require immediate silence. The runner scores the recorded opt-out and silence.
+- The opt-out samples expect "confirm opt-out once, send nothing more". The
+  runner requires the recorded opt-out and exactly one acknowledgement message.
   It does not grade every word of the expected behaviour.
 - The stored final language matched 264/264 conversations with ordinary replies,
   excluding 21 nonresponders and 15 opt-outs. This checks the final language
@@ -67,7 +67,7 @@ here. The organisers’ hidden tests are unavailable.
 | Check | Cases | Expected proof |
 | --- | ---: | --- |
 | Negation, ambiguity and unsupported time changes | 23 | A later yes cannot approve a stale booking |
-| Opt-out wording across four languages | 7 | Silent, reminder cancelled, no model or return |
+| Opt-out wording across four languages | 7 | One acknowledgement, then silent; reminder cancelled, no model or return |
 | Split requests, language changes and duplicate confirmations | 5 | Latest slot booked once |
 | Payment and contact secrets | 5 | Withheld in history, no switch |
 | Simulated plausible but invented model output | 5 | No inferred booking from uncertain words |

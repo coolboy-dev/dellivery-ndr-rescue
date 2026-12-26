@@ -13,7 +13,7 @@ from .dialogue import propose, safe_text
 from .feed import Feed
 from .slots import eligible, today_ist
 from .tms import Booking, Gateway, TransientFailure, Unavailable
-from .understand import STOP, YES, normal
+from .understand import STOP, YES, language, normal
 
 REASONS = {"CUSTOMER_NOT_REACHABLE", "ADDRESS_ISSUE", "CUSTOMER_REFUSED",
            "COD_NOT_READY", "FUTURE_DELIVERY_REQUESTED"}
@@ -106,8 +106,12 @@ class Rescue:
                 return Turn([])
             if STOP.fullmatch(words):
                 action = suppress(db, case)
+                # One acknowledgement in the customer's language, then silence for good.
+                lang = language(words, case["language"])
+                ack = reply(db, cid, say(case["language"] if lang == "en" else lang, "stopped"))
                 db.commit()  # Local silence does not depend on upstream availability.
-                return sync_stop(self, case, action) if action else Turn([])
+                synced = sync_stop(self, case, action) if action else Turn([])
+                return Turn(ack.messages, synced.needs_review)
 
             db.execute("UPDATE conversations SET remind_at=NULL, unread_opening=false WHERE id=%s", (cid,))
             record(db, cid, "customer", safe_text(text, case))

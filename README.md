@@ -74,8 +74,8 @@ to loopback. Ctrl+C stops it and removes the disposable database.
    `560001` and `yes`. The mock rejects malformed codes and deliberately
    rejects 999999 to demonstrate an unserved six-digit code. Sandbox mode calls the official
    serviceability endpoint. Do not enter real addresses.
-5. Try a return, a prepaid switch or STOP on other cases. STOP is silent
-   and permanent for that shipment. Restart the demo for fresh cases.
+5. Try a return, a prepaid switch or STOP on other cases. STOP gets one
+   acknowledgement, then silence that is permanent for that shipment. Restart the demo for fresh cases.
 
 ### Exact evaluator hooks
 
@@ -226,7 +226,7 @@ Render. Turns took 0.2–1.4 s on a warm instance. Cold start was not measured.
 | --- | --- |
 | Evaluator start and message routes | Live, checked on the deployed URL |
 | Re-attempt, address with serviceability check, prepaid link, return | Live, each read back from the TMS |
-| STOP and silence, per shipment | Live |
+| STOP: one acknowledgement in the customer's language, then silence, per shipment | Built and tested; the live run on 25 Dec predates the acknowledgement |
 | English, Hindi, Hinglish, Tamil | Live; Gemini hints optional, rules decide |
 | One-page try-it flow with tap-to-send replies in four languages | Live |
 | Desk: login, tenant-scoped queue, filters, metrics, case history | Live |
@@ -271,7 +271,7 @@ but never printed them, and the Git history was scanned clean of secrets.
 | M3 Agent | [Dialogue](rescue/dialogue.py), [language](rescue/understand.py), [contact](rescue/contact.py) | [Four languages, changes of mind, PIN and reminder](tests/test_conversation.py) |
 | M4 Write-back | [Orchestration](rescue/service.py), [timeline](rescue/ops.py) | [Exact routes and lost response](tests/test_slice.py) |
 | M5 Ops | [Web routes](rescue/web.py), [views](rescue/templates/) | [Filters, metrics, takeover and isolation](tests/test_web.py) |
-| M6 Safety | [Filtered model input](rescue/model.py), [opt-out](rescue/contact.py) | No free-form payment flow, no commercial promises, silent STOP |
+| M6 Safety | [Filtered model input](rescue/model.py), [opt-out](rescue/contact.py) | No free-form payment flow, no commercial promises, STOP acknowledged once then silent |
 
 Each key has a distinct rate budget of 30 calls per rolling minute, shared
 through PostgreSQL. Reads have at most three attempts with jitter, a two-second

@@ -1,3 +1,5 @@
+import re
+from datetime import date
 from uuid import uuid4
 
 import pytest
@@ -5,6 +7,8 @@ from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
 from rescue.api import create_app
+from rescue.understand import interpret
+from rescue.web import quick_replies
 from rescue.ops import dashboard
 from rescue.tms import Event
 
@@ -119,3 +123,48 @@ def test_failed_opt_out_can_only_be_read_back(web, service, monkeypatch):
     assert web.post(f"/ops/{cid}/check-stop", auth=AUTH, headers=HEADERS, json={}).status_code == 200
     assert "Recheck opt-out" not in web.get("/ops", auth=AUTH).text
     assert "Messages stopped" in web.get(chat).text
+
+
+MONDAY = date(2026, 12, 21)
+
+
+@pytest.mark.parametrize("lang", ["en", "hi", "hinglish", "ta"])
+def test_every_quick_reply_means_what_its_button_says(lang):
+    def chips(reason, phase="collect"):
+        case = {"stopped": False, "owned": False, "language": lang, "phase": phase, "reason": reason}
+        return [text for _, text in quick_replies(case, MONDAY)]
+
+    slots = chips("CUSTOMER_NOT_REACHABLE")
+    assert len(slots) == 6  # Tue and Wed; Sunday is never offered
+    for text in slots:
+        kept, kind, day, slot, _ = interpret(text, lang, MONDAY)
+        assert (kept, kind) == (lang, "reattempt") and day > MONDAY and slot
+    assert interpret(chips("CUSTOMER_REFUSED")[0], lang, MONDAY)[:2] == (lang, "rto")
+    assert interpret(chips("COD_NOT_READY")[0], lang, MONDAY)[:2] == (lang, "prepaid")
+    assert chips("ADDRESS_ISSUE") == []
+    yes, = chips("CUSTOMER_NOT_REACHABLE", "confirm")
+    from rescue.understand import YES, normal
+    assert normal(yes) in YES
+    assert chips("CUSTOMER_NOT_REACHABLE", "booked") == []
+    saturday = quick_replies({"stopped": False, "owned": False, "language": lang, "phase": "collect",
+                              "reason": "CUSTOMER_NOT_REACHABLE"}, date(2026, 12, 26))
+    assert "Sun" not in " ".join(label for label, _ in saturday)
+
+
+def test_tapping_quick_replies_books_through_the_normal_flow(web):
+    chat = demo(web)
+    page = web.get(chat).text
+    first = re.search(r'data-say="([^"]+)"', page)[1]
+    assert send(web, chat, first).status_code == 200
+    yes = re.search(r'data-say="([^"]+)"', web.get(chat).text)[1]
+    assert send(web, chat, yes).status_code == 200
+    page = web.get(chat).text
+    assert "Re-attempt booked" in page and "data-say" not in page
+
+
+def test_history_keeps_slot_dates_but_hides_numbers():
+    from rescue.dialogue import safe_text
+    case = {"reason": "CUSTOMER_NOT_REACHABLE", "kind": None}
+    assert safe_text("2026-12-28 காலை", case) == "2026-12-28 காலை"
+    assert safe_text("2026-12-28 morning, call 9876543210", case) == "[private details withheld]"
+    assert safe_text("order 4521 tomorrow", case) == "order •••• tomorrow"

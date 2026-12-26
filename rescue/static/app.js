@@ -71,6 +71,11 @@ async function post(url, text = '', form = null) {
 document.addEventListener('click', event => {
   const button = event.target.closest('button');
   if (button?.dataset.demo) post('/demo/' + button.dataset.demo);
+  if (button?.dataset.try) {
+    button.querySelector('small').textContent = 'Creating a sandbox shipment…';
+    post('/try/' + button.dataset.try, document.querySelector('[name=lang]:checked').value);
+  }
+  if (button?.dataset.say) post(document.querySelector('[data-send]').dataset.send, button.dataset.say);
   if (button?.dataset.action) post(button.dataset.action);
 });
 document.addEventListener('submit', event => {

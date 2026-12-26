@@ -32,6 +32,7 @@ class Wire:
         self.fault = fault
         self.calls = []
         self.writes = []
+        self.created = []
         self.shipment = {"awb": EVENT["awb"], "status": "NDR", "next_attempt": None,
                          "payment_mode": "COD", "opted_out": False,
                          "timeline": [{"event": "DELIVERY_FAILED"}]}
@@ -59,6 +60,9 @@ class Wire:
                 return httpx.Response(500)
             return httpx.Response(200, json=self.shipment)
         assert request.method == "POST"
+        if path == "/v1/sandbox/ndr":
+            self.created.append(json.loads(request.content))
+            return httpx.Response(201, json={"awb": EVENT["awb"], "ndr_id": EVENT["ndr_id"]})
         body = json.loads(request.content)
         action_id = request.headers["Idempotency-Key"]
         UUID(action_id)
@@ -240,3 +244,23 @@ def test_expired_key_cannot_be_substituted_by_owner_key(sandbox):
     service.tms.expire()
     with service.connect() as db:
         assert db.execute("SELECT count(*) FROM sandbox_credentials").fetchone()["count"] == 0
+
+
+def test_try_page_opens_a_fresh_case_on_the_owner_tenant_only(sandbox):
+    wire, fresh = sandbox
+    browser = {"X-NDR": "browser"}
+    with TestClient(create_app(fresh(KEY))) as client:
+        assert "Be the customer" in client.get("/").text
+        assert client.post("/try/CUSTOMER_NOT_REACHABLE", json={"text": "ta"}).status_code == 403
+        assert client.post("/try/BOGUS", headers=browser, json={"text": "ta"}).status_code == 422
+        assert client.post("/try/ADDRESS_ISSUE", headers=browser, json={"text": "fr"}).status_code == 422
+        opened = client.post("/try/CUSTOMER_NOT_REACHABLE", headers=browser, json={"text": "ta"})
+        assert opened.status_code == 200
+        page = client.get("/chat/" + opened.json()["chat_id"]).text
+        assert "பார்சலுக்கு" in page and "data-say=" in page and KEY not in page
+    assert wire.created == [{"reason_code": "CUSTOMER_NOT_REACHABLE", "language": "ta",
+                             "customer_name": "Test Customer"}]
+    with TestClient(create_app(fresh())) as client:  # no owner tenant, no public cases
+        assert "Be the customer" not in client.get("/").text
+        assert client.post("/try/CUSTOMER_NOT_REACHABLE", headers=browser,
+                           json={"text": "en"}).status_code == 404

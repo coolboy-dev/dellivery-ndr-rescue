@@ -5,7 +5,7 @@
 {% block content %}
 <main class="phone" data-poll>
   <header class="chat-head">
-    {% if demo %}<a class="back" href="/" aria-label="All cases">{{ icon("back") }}</a>{% endif %}
+    {% if demo or tryable %}<a class="back" href="/" aria-label="All cases">{{ icon("back") }}</a>{% endif %}
     <div class="avatar">{{ icon('box') }}</div>
     <div><strong>Dellivery</strong><small>Delivery support · {{ case.awb }}</small></div>
     <span>{{ 'Sandbox' if sandbox else 'Demo' }}</span>
@@ -24,6 +24,11 @@
     {% elif case.phase in ['closed','booked','resolved'] %}<div class="day">{{ labels[case.phase] }}</div>{% endif %}
   </section>
   <div data-live="chat-controls">
+    {% if chips %}
+    <div class="chips" aria-label="Suggested replies">
+      {% for label, text in chips %}<button type="button" data-say="{{ text }}">{{ label }}</button>{% endfor %}
+    </div>
+    {% endif %}
     {% if not case.stopped %}
     <form class="composer" data-send="{{ request.url.path }}">
       <input aria-label="Your message" name="text" autocomplete="off" maxlength="2000" placeholder="Message" required>

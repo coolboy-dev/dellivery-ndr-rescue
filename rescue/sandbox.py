@@ -66,7 +66,8 @@ class Sandbox:
             raise Unavailable
         return key
 
-    def request(self, tenant, path, *, timeout, key=None, params=None, body=None, headers=None):
+    def request(self, tenant, path, *, timeout, key=None, params=None, body=None, headers=None,
+                reply=False):
         credential = key or self.credential(tenant)
         auth = {"Authorization": "Bearer " + credential.get_secret_value()}
         try:
@@ -77,7 +78,7 @@ class Sandbox:
             raise ConnectionError from None
         if not result.is_success:
             raise RemoteError(result.status_code, result.headers.get("Retry-After"))
-        if body is not None:
+        if body is not None and not reply:
             return  # Acknowledgement alone never proves a change.
         try:
             data = result.json()
@@ -86,6 +87,16 @@ class Sandbox:
         if not isinstance(data, dict):
             raise Unavailable
         return data
+
+    def create(self, reason, language, *, timeout):
+        """Open a synthetic NDR on the owner tenant with the documented POST /v1/sandbox/ndr."""
+        result = self.request(self.owner, "sandbox/ndr", timeout=timeout, reply=True,
+                              body={"reason_code": reason, "language": language,
+                                    "customer_name": "Test Customer"})
+        awb = result.get("awb") if isinstance(result, dict) else None
+        if not isinstance(awb, str) or not AWB.fullmatch(awb):
+            raise Unavailable
+        return awb
 
     def event(self, tenant, item):
         try:

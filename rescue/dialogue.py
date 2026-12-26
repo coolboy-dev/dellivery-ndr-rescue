@@ -76,12 +76,16 @@ def propose(case, text, today, check_pin):
     return Proposal(lang, kind if kind in {"slot", "address"} else "redirect")
 
 
+ISO_DATE = r"\b\d{4}-\d\d-\d\d\b"
+
+
 def safe_text(text, case):
     """Store delivery chat, replacing potential contact and address fragments."""
     if normal(text) in YES:
         return text[:60]
-    if PRIVATE.search(text) or PIN.search(text) or re.search(ADDRESS, normal(text)):
+    plain = re.sub(ISO_DATE, "", text)  # "2026-12-28 morning" is a slot, not a phone number
+    if PRIVATE.search(plain) or PIN.search(plain) or re.search(ADDRESS, normal(text)):
         return "[private details withheld]"
     if case["reason"] == "ADDRESS_ISSUE" or case["kind"] == "address_update":
         return "[address reply withheld]"
-    return re.sub(r"\b\d{4,}\b", "••••", text)[:500]
+    return re.sub(ISO_DATE + r"|\b\d{4,}\b", lambda m: m[0] if "-" in m[0] else "••••", text)[:500]

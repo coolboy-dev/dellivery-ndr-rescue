@@ -15,6 +15,29 @@
     {% endfor %}
   </section>
   <small>Fictional shipments only. Please leave out real contact and payment details.</small>
+  {% elif tryable %}
+  <section><div class="kicker">TRY IT · REAL TMS SANDBOX</div><h1>Be the customer</h1>
+  <p>Pick what went wrong with the delivery. A fresh test shipment is created in the Dellivery
+  sandbox and its chat opens. Tap a suggested reply or type your own.</p></section>
+  <fieldset class="langs"><legend>Chat language</legend>
+    {% for code, name in [('en','English'),('hi','Hindi'),('hinglish','Hinglish'),('ta','Tamil')] %}
+    <label><input type="radio" name="lang" value="{{ code }}"{% if loop.first %} checked{% endif %}>{{ name }}</label>
+    {% endfor %}
+  </fieldset>
+  <section class="panel choices">
+    {% set hints = {'CUSTOMER_NOT_REACHABLE':'Book a new delivery slot','ADDRESS_ISSUE':'Correct the address and PIN',
+       'FUTURE_DELIVERY_REQUESTED':'Choose a later day','CUSTOMER_REFUSED':'Return it or deliver again',
+       'COD_NOT_READY':'Switch to prepaid or pick a slot'} %}
+    {% for code, label in reasons.items() %}
+    <button data-try="{{ code }}">
+      <span class="avatar">{{ icon(["chat","pin","clock","box","money"][loop.index0]) }}</span>
+      <span><strong>{{ label }}</strong><small>{{ hints[code] }}</small></span>
+      {{ icon('arrow') }}
+    </button>
+    {% endfor %}
+  </section>
+  <small>Synthetic customers only. Never share real card, UPI or contact details.
+  {% if desk %}Every chat also appears on the <a href="/ops">ops desk</a> (test login in the README).{% endif %}</small>
   {% else %}
   <section>
     <div class="kicker">DELIVERY SUPPORT</div>

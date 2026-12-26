@@ -13,18 +13,23 @@ The free instance sleeps when idle, so the first request can take about a minute
 
 ## Live demo and test logins
 
+**Quickest test:** open the [live link](https://dellivery-ndr-rescue-h8g1.onrender.com),
+choose a language and what went wrong. A fresh shipment is created in the real
+sandbox and its chat opens. Tap a suggested reply (a slot, **Yes**, return or pay
+online) or type your own. Then open the desk to see the same case and its TMS result.
+
 | What | Where | Login |
 | --- | --- | --- |
+| Customer chat | [Home page](https://dellivery-ndr-rescue-h8g1.onrender.com): pick a case type | none |
 | Ops desk | [/ops](https://dellivery-ndr-rescue-h8g1.onrender.com/ops) | user `desk`, password `7t0pPna7ix86hqwoLbrn3kH4` |
-| Customer chat | From the desk: select a case, then **Open chat** | none (the private link is the credential) |
 | Evaluator API | `POST /api/eval/conversations` | your own sandbox `tms_api_key` in the body |
 
 The desk login is a test credential for a dedicated sandbox tenant with synthetic
 customers only. It sees only that tenant's cases, never an evaluator's.
 
-To try the bot as a customer, sign in to the desk, pick a case marked **Awaiting
-reply** and open its chat. To start from a fresh shipment, create one in your own
-sandbox tenant and call the evaluator API:
+Suggested replies are ordinary text the same rules parse, so tapping and typing
+behave identically. To test the evaluator API instead, create a shipment in your
+own sandbox tenant:
 
 ```sh
 base=https://dellivery-ndr-rescue-h8g1.onrender.com/api/eval/conversations
@@ -223,6 +228,7 @@ Render. Turns took 0.2–1.4 s on a warm instance. Cold start was not measured.
 | Re-attempt, address with serviceability check, prepaid link, return | Live, each read back from the TMS |
 | STOP and silence, per shipment | Live |
 | English, Hindi, Hinglish, Tamil | Live; Gemini hints optional, rules decide |
+| One-page try-it flow with tap-to-send replies in four languages | Live |
 | Desk: login, tenant-scoped queue, filters, metrics, case history | Live |
 | Desk takeover, desk reply, resume bot, manual read-back | Built and tested ([tests/test_web.py](tests/test_web.py)), not exercised on the live URL |
 | One reminder after an hour of silence, then desk handoff | Built and tested; on Render it runs only while the instance is awake |

@@ -14,7 +14,7 @@ Neon free Postgres, both in Singapore / ap-southeast-1).
 
 ```mermaid
 flowchart LR
-    C[Customer browser<br>/chat/token] -->|form POST| W
+    C[Customer browser<br>/ try page, /chat/token] -->|tap or type| W
     E[Evaluator<br>JSON API] -->|POST /api/eval/...| A
     D[Desk agent<br>/ops, Basic auth] -->|takeover, reply, read-back| W
     subgraph S[One uvicorn process on Render]
@@ -124,6 +124,10 @@ Every 5 seconds, while the process is awake, it:
 | Render free + Neon free | No card, Neon does not expire (Render Postgres expires after 30 days). | Render sleeps after 15 idle minutes, so the first request takes about a minute. Neon is capped at 0.25 CU so 100 CU-hours last the month. |
 
 ## Known limits
+
+- **Public try page.** `/` lets anyone open a synthetic case on the owner's test
+  tenant through the documented `POST /v1/sandbox/ndr`. It is capped only by that
+  tenant's 30 requests a minute; a real deployment would remove it.
 
 - **Cold start.** After 15 idle minutes Render stops the instance. The next request
   wakes it (about a minute) and Neon wakes within seconds. Reminders that fell due

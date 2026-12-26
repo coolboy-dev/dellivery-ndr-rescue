@@ -1,5 +1,6 @@
 import os
 import secrets
+from datetime import timedelta
 from pathlib import Path
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -10,8 +11,11 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel, Field, SecretStr
 
+from .copy import LANGS
 from .dialogue import Proposal
 from .sandbox import Sandbox
+from .slots import eligible
+from .tms import Unavailable
 from .ops import LABELS, REASONS, dashboard, history, operate, status
 
 HERE = Path(__file__).parent
@@ -20,6 +24,34 @@ templates.env.globals.update(reasons=REASONS, labels=LABELS)
 templates.env.filters["ist"] = lambda value: value.astimezone(ZoneInfo("Asia/Kolkata")).strftime("%H:%M")
 templates.env.filters["stamp"] = lambda value: value.astimezone(ZoneInfo("Asia/Kolkata")).strftime("%d %b · %H:%M")
 basic = HTTPBasic()
+
+# Tap-to-send replies. Each is ordinary customer text that the same rules parse.
+YES = {"en": "Yes", "hi": "हाँ", "hinglish": "haan", "ta": "ஆம்"}
+SLOT_WORDS = {"en": ("morning", "afternoon", "evening"), "hinglish": ("subah", "dopahar", "shaam"),
+              "hi": ("सुबह", "दोपहर", "शाम"), "ta": ("காலை", "மதியம்", "மாலை")}
+RETURN = {"en": "Return it", "hi": "वापस भेज दो", "hinglish": "wapas bhej do",
+          "ta": "திருப்பி அனுப்புங்கள்"}
+PREPAID = {"en": "I'll pay online", "hi": "ऑनलाइन भुगतान करूँगा", "hinglish": "online pay karo",
+           "ta": "ஆன்லைனில் பணம் செலுத்துவேன்"}
+
+
+def quick_replies(case, today):
+    """(label, text) pairs for the customer's next likely answer, or none."""
+    if case["stopped"] or case["owned"]:
+        return []
+    lang = case["language"]
+    if case["phase"] == "confirm":
+        return [(YES[lang], YES[lang])]
+    if case["phase"] != "collect" or case["reason"] == "ADDRESS_ISSUE":
+        return []
+    days = [today + timedelta(days=n) for n in (1, 2, 3) if eligible(today + timedelta(days=n), today)]
+    chips = [(f"{day:%a %d %b} · {word}", f"{day.isoformat()} {word}")
+             for day in days[:2] for word in SLOT_WORDS[lang]]
+    if case["reason"] == "CUSTOMER_REFUSED":
+        chips.insert(0, (RETURN[lang], RETURN[lang]))
+    if case["reason"] == "COD_NOT_READY":
+        chips.insert(0, (PREPAID[lang], PREPAID[lang]))
+    return chips
 
 
 class Input(BaseModel):
@@ -36,7 +68,10 @@ def mount(app, service, demo, tenant):
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
     user, password = os.getenv("OPS_USER"), os.getenv("OPS_PASSWORD")
     desk = bool(user and password and tenant)
-    common = {"demo": demo, "desk": desk, "sandbox": isinstance(service.tms, Sandbox)}
+    sandbox = isinstance(service.tms, Sandbox)
+    # Public try-it page: real sandbox cases on the owner's test tenant, never another tenant.
+    tryable = sandbox and service.tms.owner is not None and not demo
+    common = {"demo": demo, "desk": desk, "sandbox": sandbox, "tryable": tryable}
 
     def operator(credentials: HTTPBasicCredentials = Depends(basic)):
         valid_user = secrets.compare_digest(credentials.username.encode(), user.encode())
@@ -53,15 +88,30 @@ def mount(app, service, demo, tenant):
         events = service.tms.events["alpha"] if demo else []
         return page(request, "home.html", events=events)
 
+    def chat_link(result):
+        if not result:
+            raise HTTPException(409, "Unavailable or opted out")
+        with service.connect() as db:
+            return db.execute("SELECT chat_id FROM conversations WHERE id=%s",
+                              (result[0],)).fetchone()
+
     if demo:
         @app.post("/demo/{awb}", dependencies=[Depends(browser_post)])
         def demo_chat(awb: str):
-            result = service.start(awb, SecretStr("local-alpha"))
-            if not result:
-                raise HTTPException(409, "Unavailable or opted out")
-            with service.connect() as db:
-                return db.execute("SELECT chat_id FROM conversations WHERE id=%s",
-                                  (result[0],)).fetchone()
+            return chat_link(service.start(awb, SecretStr("local-alpha")))
+
+    if tryable:
+        @app.post("/try/{reason}", dependencies=[Depends(browser_post)])
+        def try_case(reason: str, body: Input):
+            if reason not in REASONS or body.text not in LANGS:
+                raise HTTPException(422, "Unknown case type or language")
+            # ponytail: anyone can open cases here; the owner's 30/min TMS budget is the cap.
+            try:
+                awb = service.gateway.call(service.tms.owner, service.tms.create, reason, body.text,
+                                           write=True)
+                return chat_link(service.start(awb, service.tms.owner_key))
+            except Unavailable:
+                raise HTTPException(503, "The delivery sandbox is busy. Try again in a minute.") from None
 
     def find_chat(db, token):
         case = db.execute("SELECT * FROM conversations WHERE chat_id=%s", (token,)).fetchone()
@@ -81,7 +131,8 @@ def mount(app, service, demo, tenant):
                         row["detail"] = Proposal(case["language"], "ask_address_update",
                                                  details=case["details"]).render()
                         break
-            return page(request, "chat.html", case=case, rows=rows, status=status(case))
+            return page(request, "chat.html", case=case, rows=rows, status=status(case),
+                        chips=quick_replies(case, service.clock()))
 
     @app.post("/chat/{token}", dependencies=[Depends(browser_post)])
     def chat_turn(token: UUID, body: Input):

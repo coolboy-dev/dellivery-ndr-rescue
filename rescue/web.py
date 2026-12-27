@@ -17,12 +17,11 @@ from .dialogue import Proposal
 from .sandbox import Sandbox
 from .slots import eligible
 from .tms import Unavailable
-from . import voice
 from .ops import LABELS, REASONS, dashboard, history, operate, status
 
 HERE = Path(__file__).parent
 templates = Jinja2Templates(directory=HERE / "templates")
-templates.env.globals.update(reasons=REASONS, labels=LABELS, can_call=voice.can_call)
+templates.env.globals.update(reasons=REASONS, labels=LABELS)
 templates.env.filters["ist"] = lambda value: value.astimezone(ZoneInfo("Asia/Kolkata")).strftime("%H:%M")
 templates.env.filters["stamp"] = lambda value: value.astimezone(ZoneInfo("Asia/Kolkata")).strftime("%d %b · %H:%M")
 basic = HTTPBasic()
@@ -74,8 +73,7 @@ def mount(app, service, demo, tenant):
     sandbox = isinstance(service.tms, Sandbox)
     # Public try-it page: real sandbox cases on the owner's test tenant, never another tenant.
     tryable = sandbox and service.tms.owner is not None and not demo
-    calls = desk and voice.settings() is not None
-    common = {"demo": demo, "desk": desk, "sandbox": sandbox, "tryable": tryable, "calls": calls}
+    common = {"demo": demo, "desk": desk, "sandbox": sandbox, "tryable": tryable}
 
     def operator(credentials: HTTPBasicCredentials = Depends(basic)):
         valid_user = secrets.compare_digest(credentials.username.encode(), user.encode())
@@ -149,8 +147,6 @@ def mount(app, service, demo, tenant):
 
     if not desk:
         return
-    if calls:  # registered before the generic /ops/{cid}/{action} route
-        voice.mount(app, service, tenant, quick_replies, (operator, browser_post))
 
     @app.get("/ops", dependencies=[Depends(operator)])
     def ops(request: Request, case: UUID | None = None, q: str = "", queue: str = "all", reason: str = ""):

@@ -42,8 +42,7 @@ def client(service, monkeypatch):
 @pytest.fixture(autouse=True)
 def offline_only(monkeypatch):
     for name in ("TMS_MODE", "TMS_API_KEY", "TMS_VAULT_KEY", "POLL_ENABLED", "OPS_TENANT",
-                 "OPS_USER", "OPS_PASSWORD", "DEMO_ENABLED", "POLL_LOCAL_TENANT",
-                 "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM", "VOICE_TEST_TO", "PUBLIC_URL"):
+                 "OPS_USER", "OPS_PASSWORD", "DEMO_ENABLED", "POLL_LOCAL_TENANT"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.delenv("GEMINI_MODEL", raising=False)

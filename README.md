@@ -1,11 +1,8 @@
 # Dellivery NDR Rescue
 
-Recover failed cash-on-delivery shipments through a web chat and an operations desk.
+When a cash-on-delivery parcel can't be delivered, this app chats with the customer, works out what they want and fixes the shipment in the TMS. An ops desk watches every case and can take over.
 
-**Live: <https://dellivery-ndr-rescue-h8g1.onrender.com>**, connected to the real
-Dellivery v1.1 TMS sandbox. All four write-backs and STOP were checked on the
-deployed URL on 25 December 2026 ([results](#live-checks-on-25-december-2026)).
-The free instance sleeps when idle, so the first request can take about a minute.
+Live: <https://dellivery-ndr-rescue-h8g1.onrender.com>. It talks to the real Dellivery v1.1 TMS sandbox. On 25 December 2026 I ran all four kinds of write and a STOP on the deployed URL and read each shipment back ([results](#live-checks-on-25-december-2026)). It's on Render's free plan, which sleeps when nobody uses it, so the first request can take up to a minute.
 
 [Architecture](ARCHITECTURE.md) · [Discovery and measurement](docs/discovery.md) · [20-minute walkthrough](docs/walkthrough.md) · [Offline evidence](docs/evaluation.md) · [Sandbox evidence](docs/sandbox.md) · [Render and Neon setup](docs/render.md) · [Gemini test](#test-gemini-from-your-laptop)
 
@@ -13,10 +10,7 @@ The free instance sleeps when idle, so the first request can take about a minute
 
 ## Live demo and test logins
 
-**Quickest test:** open the [live link](https://dellivery-ndr-rescue-h8g1.onrender.com),
-choose a language and what went wrong. A fresh shipment is created in the real
-sandbox and its chat opens. Tap a suggested reply (a slot, **Yes**, return or pay
-online) or type your own. Then open the desk to see the same case and its TMS result.
+The quickest test: open the [live link](https://dellivery-ndr-rescue-h8g1.onrender.com), pick a language and what went wrong with the delivery. The app creates a fresh shipment in the real sandbox and opens its chat. Tap one of the suggested replies (a slot, Yes, return, pay online) or type your own. Then open the desk to see the same case and what the TMS recorded.
 
 | What | Where | Login |
 | --- | --- | --- |
@@ -24,12 +18,9 @@ online) or type your own. Then open the desk to see the same case and its TMS re
 | Ops desk | [/ops](https://dellivery-ndr-rescue-h8g1.onrender.com/ops) | user `desk`, password `7t0pPna7ix86hqwoLbrn3kH4` |
 | Evaluator API | `POST /api/eval/conversations` | your own sandbox `tms_api_key` in the body |
 
-The desk login is a test credential for a dedicated sandbox tenant with synthetic
-customers only. It sees only that tenant's cases, never an evaluator's.
+The desk login is a test account. It belongs to a sandbox tenant I created for this project, with made-up customers, and it can only see that tenant's cases. It never sees an evaluator's.
 
-Suggested replies are ordinary text the same rules parse, so tapping and typing
-behave identically. To test the evaluator API instead, create a shipment in your
-own sandbox tenant:
+A suggested reply sends ordinary text, and the same rules read it, so tapping and typing behave the same way. To test the evaluator API, create a shipment in your own sandbox tenant:
 
 ```sh
 base=https://dellivery-ndr-rescue-h8g1.onrender.com/api/eval/conversations
@@ -44,9 +35,7 @@ curl -sS "$base" -H 'Content-Type: application/json' -d "{\"awb\":\"$awb\",\"tms
 
 ## Run the local demo
 
-Tested on Linux x86-64 with Python 3.12 as a non-root user. Commands start in the
-repository root. The dev-only pgserver wheel runs disposable PostgreSQL on a
-local Unix socket. It needs no database credentials.
+I tested this on Linux x86-64 with Python 3.12, as a normal user (not root). Run the commands from the repository root. The dev-only pgserver package starts a throwaway PostgreSQL on a local socket, so you don't need database credentials.
 
 ```sh
 python -m venv .venv
@@ -58,31 +47,17 @@ export XDG_RUNTIME_DIR="$PWD/.local" TMPDIR="$PWD/.local"
 python -m rescue.dev
 ```
 
-Choose a temporary password at the prompt. The demo enables local chat, desk and
-evaluator, opens five synthetic cases and disables external model calls. It binds
-to loopback. Ctrl+C stops it and removes the disposable database.
+It asks you to choose a temporary password. The demo turns on the chat, the desk and the evaluator routes, opens five made-up cases and makes no calls to outside models. It only listens on 127.0.0.1. Ctrl+C stops it and deletes the database.
 
-1. Open [customer chat](http://127.0.0.1:3000/) and choose **Customer unreachable**.
-   Send `tomorrow morning`, or `day after tomorrow morning` if tomorrow is Sunday.
-   Check that the bot repeats an absolute date and asks before booking.
-2. In [ops](http://127.0.0.1:3000/ops) sign in as `desk` with the temporary
-   password. Select LOCAL-001, take over and send a desk reply. The customer's
-   next message appears without a bot response.
-3. Resume the bot. Send a fresh slot and then `yes`. The console updates every
-   four seconds. Expect one verified booking among five contacted AWBs, or 20%.
-4. For LOCAL-002 try `Flat 7, Lake Road, near Clock Tower, pincode 12345`, then
-   `560001` and `yes`. The mock rejects malformed codes and deliberately
-   rejects 999999 to demonstrate an unserved six-digit code. Sandbox mode calls the official
-   serviceability endpoint. Do not enter real addresses.
-5. Try a return, a prepaid switch or STOP on other cases. STOP gets one
-   acknowledgement, then silence that is permanent for that shipment. Restart the demo for fresh cases.
+1. Open the [customer chat](http://127.0.0.1:3000/) and choose Customer unreachable. Send `tomorrow morning`, or `day after tomorrow morning` if tomorrow is a Sunday. The bot should repeat the exact date and ask before it books anything.
+2. Open [ops](http://127.0.0.1:3000/ops) and sign in as `desk` with your temporary password. Select LOCAL-001, take over and send a reply as the desk. The customer's next message shows up with no bot answer.
+3. Hand the case back to the bot. Send a new slot, then `yes`. The desk refreshes every four seconds. You should see one verified booking out of five contacted AWBs, which is 20%.
+4. For LOCAL-002, send `Flat 7, Lake Road, near Clock Tower, pincode 12345`, then `560001` and `yes`. The local mock rejects badly formed pincodes, and it also rejects 999999 on purpose to show what happens with a six-digit pincode that isn't served. In sandbox mode the app asks the official serviceability endpoint instead. Don't type real addresses.
+5. On the other cases, try a return, a switch to prepaid or STOP. STOP gets one acknowledgement and then the bot stays silent for that shipment for good. Restart the demo to get fresh cases.
 
 ### Exact evaluator hooks
 
-Both are gated by `EVAL_ENABLED=true`. They accept JSON without cookies, browser
-headers or ops authentication. Use the independent synthetic tenant below to
-avoid cases modified in the demo. The customer page and evaluator call the same
-[orchestrator](rescue/service.py).
+Both routes only exist when `EVAL_ENABLED=true`. They take plain JSON, with no cookies, browser headers or desk login. Use the separate made-up tenant below so you don't hit cases you already changed in the demo. The customer page and the evaluator routes go through the same [code](rescue/service.py).
 
 ```sh
 base=http://127.0.0.1:3000/api/eval/conversations
@@ -96,25 +71,15 @@ curl -sS "$base/$cid/messages" -H 'Content-Type: application/json' \
   -d '{"text":"yes"}'
 ```
 
-The first POST returns `{"conversation_id":"…","messages":[{"text":"…"}]}`.
-The second route returns only `{"messages":[{"text":"…"}]}`. Silent turns
-return an empty array. Duplicate open cases reuse the ID without a new greeting.
-An unverified write returns HTTP 200 with a hold message, no success claim, and
-a review case for the desk. A temporarily blocked
-lookup returns 503. The 503 is local policy. Unknown cases
-return 404 and malformed input returns a sanitized 422.
+The first POST returns `{"conversation_id":"…","messages":[{"text":"…"}]}` and the second returns `{"messages":[{"text":"…"}]}`. When the bot has nothing to say, `messages` is an empty list. Starting a case that is already open gives back the same ID with no second greeting.
+
+If a write can't be verified, the reply is still HTTP 200, but the message only asks the customer to wait, and the case goes to the desk for review. The app returns 503 when it has paused lookups to stay inside the TMS rate limit. That 503 is this app's own policy. Unknown cases get 404, and bad input gets a 422 that doesn't echo the input back.
 
 ### Connect your own sandbox tenant
 
-Use a dedicated empty PostgreSQL database, Python 3.12 and
-`python -m pip install -r requirements.txt`. Supply DATABASE_URL and secrets via
-the process environment or a secret manager. No secret belongs in Git, URLs
-or shared command output. Use a separate database from the demo.
+You need an empty PostgreSQL database of your own (not the demo one), Python 3.12 and `python -m pip install -r requirements.txt`. Pass DATABASE_URL and the keys through environment variables or a secret manager. Keys never go in Git, in URLs or in output you share.
 
-Get a test key from the [official sandbox](https://d2fx6o52qv8n2b.cloudfront.net/).
-The sandbox supports `POST /v1/sandbox/tenants` with a JSON name. Use only your
-own tenant for manual testing. Keep the vault key stable across restarts and
-all workers. To generate it once into a private local file, run
+Get a test key from the [official sandbox](https://d2fx6o52qv8n2b.cloudfront.net/), which offers `POST /v1/sandbox/tenants` with a JSON name. Only test with your own tenant. The vault key must stay the same across restarts and across workers. To generate it once into a private local file:
 
 ```sh
 mkdir -p .local
@@ -123,9 +88,7 @@ chmod 700 .local
 export TMS_VAULT_KEY="$(cat .local/vault.key)"
 ```
 
-After securely setting DATABASE_URL, TMS_API_KEY, OPS_USER and OPS_PASSWORD,
-run from the repo root. Enable POLL_ENABLED only to ingest the owner's open
-events. The evaluator uses direct lookup independently.
+Set DATABASE_URL, TMS_API_KEY, OPS_USER and OPS_PASSWORD, then run the commands below from the repo root. Turn on POLL_ENABLED only if you want the desk to pull in your own tenant's open NDRs. The evaluator routes look up their shipment directly either way.
 
 ```sh
 python -m rescue.migrate
@@ -133,56 +96,34 @@ TMS_MODE=sandbox EVAL_ENABLED=true DEMO_ENABLED=false POLL_ENABLED=true \
   uvicorn rescue.api:create_app --factory --host 127.0.0.1 --port 3000 --no-access-log
 ```
 
-Open `/ops`, select a case, then **Open chat** for its private customer link.
-If the desk is not needed, omit the owner credentials and disable polling.
-The evaluator must still supply its own key in the start body. On a hosted
-service, use the platform's port and HTTPS, disable access/body logging and
-keep private chat URLs out of analytics.
+Open `/ops`, select a case and click Open chat to get that customer's private chat link. If you don't need the desk, leave out the owner key and the desk login and keep polling off. The evaluator still has to send its own key when it starts a conversation. On a hosted service, use the platform's port and HTTPS, turn off access and body logging, and keep private chat links out of analytics.
 
-The migration command runs [numbered SQL files](migrations/) in order and tracks
-applied names. For earlier manually migrated development databases, use a new
-empty database or apply only the remaining SQL files manually. Never reset a
-shared database. The deployed server uses process environment variables. Only the optional local Gemini commands read a .env file.
+`python -m rescue.migrate` runs the [numbered SQL files](migrations/) in order and remembers which ones it has applied. If you migrated a development database by hand earlier, start with a new empty database or apply the missing files yourself. Never reset a shared database. The server reads its settings from environment variables; only the optional local Gemini commands read a .env file.
 
 | Environment variable | Purpose |
 | --- | --- |
-| DATABASE_URL | PostgreSQL DSN, required outside the disposable demo |
-| TMS_MODE | `sandbox` for the official host or `local-fake` for isolated simulation. |
-| EVAL_ENABLED | Enables both evaluator POSTs, off by default |
-| DEMO_ENABLED | Exposes local synthetic scenario picker and additional fictional shipments. Keep off for any public deployment. |
-| TMS_VAULT_KEY | Required in sandbox mode. A stable Fernet key for server-side credential protection. |
-| TMS_API_KEY | Owner test tenant for the desk and optional poller. Never a fallback for another evaluator key. |
-| POLL_ENABLED | When true, poll the owner sandbox every five seconds. Off by default. |
-| OPS_USER, OPS_PASSWORD | Separate HTTP Basic login for the configured tenant. Keep strong credentials private. |
-| OPS_TENANT | Local fake only, alpha or beta. In sandbox mode the owner key determines scope. |
-| POLL_LOCAL_TENANT | Optional alpha or beta. Poll a page every five seconds when the app is active. Without this flag, evaluator lookup polls on demand. |
-| GEMINI_API_KEY, GEMINI_MODEL | Optional Gemini API key and model ID. The default is gemini-3.1-flash-lite. Gemini takes precedence when its key is present. |
-| NDR_MODEL, OPENAI_API_KEY | Optional model with Chat Completions JSON Schema support. Both are required for outbound calls. Leave unset for deterministic local mode. |
+| DATABASE_URL | PostgreSQL connection string. Needed everywhere except the throwaway demo. |
+| TMS_MODE | `sandbox` for the official TMS, or `local-fake` for the offline mock. |
+| EVAL_ENABLED | Turns on both evaluator POST routes. Off by default. |
+| DEMO_ENABLED | Shows the local scenario picker and extra made-up shipments. Keep it off on anything public. |
+| TMS_VAULT_KEY | Needed in sandbox mode. A Fernet key that encrypts stored TMS keys. Keep it the same forever. |
+| TMS_API_KEY | The owner's test tenant, used by the desk and the poller. The app never uses it in place of an evaluator's key. |
+| POLL_ENABLED | When true, checks the owner's sandbox for new NDRs every five seconds. Off by default. |
+| OPS_USER, OPS_PASSWORD | Login for the desk. Use a strong password and keep it private. |
+| OPS_TENANT | Local mock only: alpha or beta. In sandbox mode the owner key decides the tenant. |
+| POLL_LOCAL_TENANT | Optional, alpha or beta. Polls the local mock every five seconds while the app runs. Without it, the evaluator lookup fetches cases when asked. |
+| GEMINI_API_KEY, GEMINI_MODEL | Optional Gemini key and model ID. The default model is gemini-3.1-flash-lite. If the key is set, Gemini is used. |
+| NDR_MODEL, OPENAI_API_KEY | Optional other model that supports Chat Completions with a JSON schema. Set both to use it. Leave both unset to run on rules alone. |
 
 ### Test Gemini from your laptop
 
-Follow the local setup above. Use a free-tier AI Studio project with billing
-disabled and a key restricted to the Gemini API. Check [Google pricing and data
-use](https://ai.google.dev/gemini-api/docs/pricing) first. Free-tier inputs may be
-used to improve products. Use fictional details only.
+Do the local setup above first. Use a free-tier AI Studio project with billing turned off and a key that only works for the Gemini API. Read [Google's pricing and data use](https://ai.google.dev/gemini-api/docs/pricing) before you start: Google may use free-tier inputs to improve its products, so only send made-up details.
 
-1. Copy `.env.example` to `.env` if it does not exist. Open `.env` in an editor,
-   paste the key after `GEMINI_API_KEY=` and save. Leave the example empty.
-   Never put the key in chat, a browser form in this app or a commit.
-2. Run `python -m tools.gemini_smoke` from the repository root. This sends
-   up to four synthetic phrases to Google and checks the returned language,
-   topic, date offset and slot. An unavailable or invalid hint fails the check.
-   The command never calls the TMS.
-3. Run `python -m rescue.dev --gemini` for interactive testing with the fake TMS.
-   The ordinary demo, pytest suite and pilot replay disable external inference.
-   On Render, set the key using the service's Environment tab. The server never
-   loads your laptop's .env.
+1. Copy `.env.example` to `.env` if you don't have one. Open `.env` in an editor, paste your key after `GEMINI_API_KEY=` and save. Leave `.env.example` empty. Never put the key in a chat, in a form in this app or in a commit.
+2. Run `python -m tools.gemini_smoke` from the repository root. It sends up to four made-up phrases to Google and checks the language, topic, day and slot that come back. It fails if Gemini doesn't answer or answers with something invalid. It never calls the TMS.
+3. Run `python -m rescue.dev --gemini` to try it in the chat against the fake TMS. The normal demo, the tests and the pilot replay never call an outside model. On Render, put the key in the service's Environment tab; the server doesn't read your laptop's .env.
 
-The optional [model adapter](rescue/model.py) sends only allowlisted delivery words.
-It can suggest language, topic, slot and an approved tone. The server parses
-address fields locally and controls confirmation, validation and side effects.
-Gemini uses Google's [OpenAI-compatible API](https://ai.google.dev/gemini-api/docs/openai). Automated checks use simulated responses. The chat falls back to local rules on timeout, quota errors or invalid output, so a working chat alone cannot verify model access. Unknown words can be lost during
-filtering. No external model call is needed for tests.
+The [model adapter](rescue/model.py) only sends Gemini words from an allowlist of delivery terms. Gemini can suggest the language, the topic, a slot and a tone from an approved list. Everything else stays on the server: it reads addresses itself, and only its own rules decide what to confirm, what to check and what to write. Gemini is called through Google's [OpenAI-compatible API](https://ai.google.dev/gemini-api/docs/openai), and the automated tests use fake responses. If Gemini times out, runs out of quota or returns something invalid, the chat carries on with local rules. That means a chat that works doesn't prove Gemini is working. The allowlist can also drop words Gemini would have understood. None of the tests need a model.
 
 ### Verify
 
@@ -195,55 +136,44 @@ PILOT_EVENTS_PATH="$PILOT_DIR/ndr_events.jsonl" python -m pytest -q tests/pilot_
 python -m tools.evaluate "$PILOT_DIR/sample_conversations.jsonl" > .local/results.json
 ```
 
-For optional end-to-end UI checks, use a fresh running local demo. In another
-terminal with Playwright and Chromium installed, run `python -m tools.browser_smoke`.
-It prompts for the local desk password, changes only synthetic cases and saves
-screenshots under .local. If Chromium is missing, install it with
-`python -m playwright install chromium` after installing the Playwright Python package.
+For an optional browser check, start a fresh local demo. Then, in another terminal with Playwright and Chromium installed, run `python -m tools.browser_smoke`. It asks for the local desk password, only touches made-up cases and saves screenshots in .local. If Chromium is missing, install the Playwright Python package and then run `python -m playwright install chromium`.
 
 ## Live checks on 25 December 2026
 
-Run against the deployed URL and the real sandbox with a dedicated test tenant,
-reading each shipment back from the TMS afterwards. Hidden evaluator conversations
-were not available and are not claimed.
+These ran against the deployed URL and the real sandbox, on a test tenant I created for it. After each case I read the shipment back from the TMS. I don't have the hidden evaluator conversations, so I make no claim about them.
 
-| Case | Bot behaviour | TMS shipment afterwards |
+| Case | What the bot did | TMS shipment afterwards |
 | --- | --- | --- |
-| Re-attempt, English, "please come early tomorrow" | Proposed 2026-12-26 morning, nothing written before YES, a second YES got no reply | `REATTEMPT_SCHEDULED` once, next attempt 2026-12-26 morning |
-| Address, Hindi, PIN 999999 then 400013 | Rejected the unserviceable PIN, confirmed the full address | `ADDRESS_UPDATED` |
+| Re-attempt, English, "please come early tomorrow" | Offered 2026-12-26 morning, wrote nothing before YES, didn't answer a second YES | `REATTEMPT_SCHEDULED` once, next attempt 2026-12-26 morning |
+| Address, Hindi, PIN 999999 then 400013 | Turned down the unserved PIN, then confirmed the full address | `ADDRESS_UPDATED` |
 | Cash not ready, Tamil, pay online | Asked to confirm, then said the payment is still pending | `PAYMENT_LINK_SENT`, payment mode `PREPAID_PENDING` |
 | Refused, Hinglish, send it back | Asked to confirm, then confirmed the return | `RTO_CONFIRMED` |
-| STOP, then "yes" | No reply to either | `CUSTOMER_OPTED_OUT`, `opted_out: true` |
-| New case after that STOP | Normal greeting (opt-out is per shipment) | unchanged |
+| STOP, then "yes" | No reply to either (this was before STOP got an acknowledgement) | `CUSTOMER_OPTED_OUT`, `opted_out: true` |
+| New case after that STOP | Normal greeting, because opt-out is per shipment | unchanged |
 
-Also checked: `/healthz` 200, `/ops` 401 without login and 200 with it, the demo
-route 404, `no-store`, CSP and `no-referrer` headers, and Gemini hints answering on
-Render. Turns took 0.2–1.4 s on a warm instance. Cold start was not measured.
+I also checked that `/healthz` returns 200, `/ops` returns 401 without the login and 200 with it, the demo route returns 404, the `no-store`, CSP and `no-referrer` headers are set, and Gemini hints work on Render. On a warm instance each turn took 0.2 to 1.4 seconds. I didn't time a cold start that day.
 
 ### Second live run · 26 December 2026 (commit 44c64c9, polling on)
 
 | Case | Result | TMS afterwards |
 | --- | --- | --- |
-| Home page, Hindi, tapped `2026-12-28 सुबह` then `हाँ` | Booked; the date shows in the chat history | `REATTEMPT_SCHEDULED`, 2026-12-28 morning |
-| `STOP` in a Tamil chat, then `yes`, then `STOP` | One Tamil acknowledgement, then nothing | `opted_out: true` |
+| Home page, Hindi, tapped `2026-12-28 सुबह` then `हाँ` | Booked, and the date shows in the chat history | `REATTEMPT_SCHEDULED`, 2026-12-28 morning |
+| `STOP` in a Tamil chat, then `yes`, then `STOP` | One acknowledgement in Tamil, then nothing | `opted_out: true` |
 | `STOP🛑`, `Please do not send any more messages` | One acknowledgement each | `opted_out: true` |
-| `Stop the return, deliver tomorrow`, `No return please` | Asked what the customer wants; no opt-out, no return | unchanged |
-| `Day after tomorrow at 5pm`, then `yes` | Proposed and booked the evening slot | `REATTEMPT_SCHEDULED`, 2026-12-28 evening |
+| `Stop the return, deliver tomorrow`, `No return please` | Asked what the customer wants. No opt-out, no return | unchanged |
+| `Day after tomorrow at 5pm`, then `yes` | Offered and booked the evening slot | `REATTEMPT_SCHEDULED`, 2026-12-28 evening |
 
-With `POLL_ENABLED=true` the desk ingested the owner tenant's open NDRs page by
-page (about 2,000 contacted within a few minutes).
+With `POLL_ENABLED=true` the desk pulled in the owner tenant's open NDRs one page at a time and had contacted about 2,000 within a few minutes.
 
 ### Third live run · 27 December 2026 (commit a7b089f)
 
 | Case | Result |
 | --- | --- |
-| Refused, Wakefit, "return it" (English and Hinglish) | Greeting "Hi from Wakefit!"; return handed to the desk; TMS unchanged |
-| Desk takeover | Desk took over and replied; the customer's next message got no bot reply; after release the bot proposed a slot |
-| Desk message with "refund" | Rejected with 422 |
+| Refused, Wakefit, "return it" (English and Hinglish) | Greeted with "Hi from Wakefit!". The return went to the desk and the TMS was left unchanged |
+| Desk takeover | The desk took over and replied. The bot didn't answer the customer's next message. After the desk handed back, the bot offered a slot |
+| Desk message containing "refund" | Rejected with 422 |
 
-`POST /v1/sandbox/ndr` ignores a requested brand and returned Wakefit for every
-new test shipment, so other brands' tone and language rules are verified in
-[tests/test_brands.py](tests/test_brands.py), not live.
+`POST /v1/sandbox/ndr` ignores the brand you ask for and gave Wakefit for every new test shipment. So the tone and language rules for other brands are only checked in [tests/test_brands.py](tests/test_brands.py), not live.
 
 ## Feature status
 
@@ -251,44 +181,38 @@ new test shipment, so other brands' tone and language rules are verified in
 | --- | --- |
 | Evaluator start and message routes | Live, checked on the deployed URL |
 | Re-attempt, address with serviceability check, prepaid link, return | Live, each read back from the TMS |
-| STOP: one acknowledgement in the customer's language, then silence, per shipment | Live |
-| English, Hindi, Hinglish, Tamil | Live; Gemini hints optional, rules decide |
+| STOP: one acknowledgement in the customer's language, then silence for that shipment | Live |
+| English, Hindi, Hinglish, Tamil | Live. Gemini hints are optional and the rules decide |
 | One-page try-it flow with tap-to-send replies in four languages | Live |
-| Desk: login, tenant-scoped queue, filters, metrics, case history | Live |
-| Desk takeover, desk reply, resume bot | Live (27 Dec run) |
-| Desk manual read-back of a review case | Built and tested ([tests/test_web.py](tests/test_web.py)) |
-| One reminder after an hour of silence, then desk handoff | Built and tested; on Render it runs only while the instance is awake |
-| Lost-response reconciliation, rate budget, Retry-After | Built and tested with fault injection ([tests/test_sandbox.py](tests/test_sandbox.py), [tests/test_reliability.py](tests/test_reliability.py)) |
-| NDR feed polling (pagination, checkpoint) | Live on Render (`POLL_ENABLED=true`) for the desk tenant |
-| G1 Eval harness: 300/300 outcomes and ₹ cost per rescued shipment | Built ([results](docs/evaluation.md#cost-per-rescued-shipment)) |
-| G2 Per-brand tone, allowed actions and languages ([brands.json](rescue/brands.json)) | Live for Wakefit; other brands tested offline ([tests/test_brands.py](tests/test_brands.py)) |
+| Desk: login, queue for one tenant, filters, metrics, case history | Live |
+| Desk takeover, desk reply, hand back to the bot | Live (27 Dec run) |
+| Desk asks the TMS again about a case under review | Built and tested ([tests/test_web.py](tests/test_web.py)) |
+| One reminder after an hour of silence, then hand to the desk | Built and tested. On Render it only runs while the instance is awake |
+| Recovering from a lost TMS response, rate budget, Retry-After | Built and tested with injected faults ([tests/test_sandbox.py](tests/test_sandbox.py), [tests/test_reliability.py](tests/test_reliability.py)) |
+| Polling the NDR feed (paging, checkpoint) | Live on Render (`POLL_ENABLED=true`) for the desk tenant |
+| G1 Replay of 300 conversations (300/300) and ₹ cost per rescued shipment | Built ([results](docs/evaluation.md#cost-per-rescued-shipment)) |
+| G2 Tone, allowed actions and languages per brand ([brands.json](rescue/brands.json)) | Live for Wakefit. Other brands tested offline ([tests/test_brands.py](tests/test_brands.py)) |
+| Voice call for customers who don't reply | Not built. A free Twilio trial can only ring my own phone, so judges couldn't try it |
 | SMS or WhatsApp, delivery confirmation, payment collection, webhooks | Not built ([why](ARCHITECTURE.md#known-limits)) |
 
 ## AI usage log
 
-Commits by `Yug Dhawan` and `coolboy-dev` are the same person, the author.
+`Yug Dhawan` and `coolboy-dev` in the commit history are both me.
 
-| When | Tool | Used for | How it was checked |
+| When | Tool | What I used it for | How I checked it |
 | --- | --- | --- | --- |
-| 20–22 Dec | OpenAI Codex (cloud) | First implementation from the author's brief: slice, sandbox adapter, conversation rules, desk, tests, offline replay and docs (the first 14 commits) | 131 tests, 300/300 pilot replay, pilot feed test, sandbox contract notes in [docs/sandbox.md](docs/sandbox.md) |
-| 24–25 Dec | Claude Code (Claude Opus 5.5) | Audit and setup on the author's laptop; hidden-conversation probes; live sandbox probes; the fixes in the 25 Dec commits; GitHub, Render and Neon setup; this README section, [ARCHITECTURE.md](ARCHITECTURE.md) | Each fix has a regression test shown to fail without it; 172 tests and 300/300 replay after every change; live runs above |
-| Runtime | Gemini 3.1 Flash Lite | Optional hints for language, topic, day and slot | Four-language smoke test; rules still decide consent and writes |
+| 20 to 22 Dec | OpenAI Codex (cloud) | The first version, built from my brief: the first slice, sandbox adapter, conversation rules, desk, tests, offline replay and docs (the first 14 commits) | 131 tests, 300/300 on the pilot replay, the pilot feed test, and the sandbox notes in [docs/sandbox.md](docs/sandbox.md) |
+| 24 to 27 Dec | Claude Code (Claude Opus 5.5) | Auditing and setting it up on my laptop, probing it with tricky conversations and against the live sandbox, the fixes since 25 Dec, the try-it page and reply buttons, the STOP acknowledgement, G1 and G2, GitHub, Render and Neon setup, this section and [ARCHITECTURE.md](ARCHITECTURE.md) | Every fix has a test that fails without it. All tests (196 now) and the 300/300 replay passed after each change, plus the live runs above |
+| Runtime | Gemini 3.1 Flash Lite | Optional hints for language, topic, day and slot | A smoke test in all four languages. The rules still decide consent and writes |
 
-What the checks changed:
+What the checks caught:
 
-- A probe found that everyday confirmations ("ok", "theek hai", "ஆமாம்") dropped a
-  pending proposal and that polite opt-outs got answers. Fixed with 19 cases.
-- Live sandbox testing, not the test suite, showed that every sandbox NDR shares one
-  phone number, so a per-phone STOP silenced all later cases. STOP is now per shipment.
-- The original 409 for an unverified write was replaced by 200 with an honest hold
-  message, and a busy pre-write check now keeps the proposal instead of handing off.
-- The first Render deploy failed its health check on Neon's pooled endpoint. The
-  cause was reproduced locally before the fix.
+- A probe showed that everyday confirmations ("ok", "theek hai", "ஆமாம்") threw away a pending proposal, and that the bot answered polite opt-outs. I fixed both and added 19 test cases.
+- Testing against the live sandbox (the test suite missed it) showed that every sandbox NDR has the same phone number. A STOP per phone number would have silenced every later case, so STOP now applies per shipment.
+- An unverified write used to return 409. It now returns 200 with an honest "please wait" message. A busy check before writing now keeps the proposal instead of handing the case to the desk.
+- The first Render deploy failed its health check on Neon's pooled endpoint. I reproduced the failure locally before fixing it.
 
-The author chose the scope, supplied all keys privately, chose the hosting, and
-approved every push and deploy. Keys live only in git-ignored local files and
-Render's secret settings. Claude Code ran scripts that read them on the laptop
-but never printed them, and the Git history was scanned clean of secrets.
+I chose the scope and the hosting, entered every key myself, and approved every push and deploy. The keys are only in git-ignored local files and in Render's secret settings. Claude Code ran scripts on my laptop that used them, but it never printed them, and I scanned the Git history for secrets and found none.
 
 ## Mandatory features and evidence
 
@@ -299,24 +223,12 @@ but never printed them, and the Git history was scanned clean of secrets.
 | M3 Agent | [Dialogue](rescue/dialogue.py), [language](rescue/understand.py), [contact](rescue/contact.py) | [Four languages, changes of mind, PIN and reminder](tests/test_conversation.py) |
 | M4 Write-back | [Orchestration](rescue/service.py), [timeline](rescue/ops.py) | [Exact routes and lost response](tests/test_slice.py) |
 | M5 Ops | [Web routes](rescue/web.py), [views](rescue/templates/) | [Filters, metrics, takeover and isolation](tests/test_web.py) |
-| M6 Safety | [Filtered model input](rescue/model.py), [opt-out](rescue/contact.py) | No free-form payment flow, no commercial promises, STOP acknowledged once then silent |
+| M6 Safety | [Filtered model input](rescue/model.py), [opt-out](rescue/contact.py) | No free-text payment flow, no commercial promises, STOP acknowledged once and then silence |
 
-Each key has a distinct rate budget of 30 calls per rolling minute, shared
-through PostgreSQL. Reads have at most three attempts with jitter, a two-second
-retry window and a three-second transport timeout per attempt. Retry-After can
-pause the whole tenant past a turn's deadline. A blocked lookup returns 503.
-An unverified action goes to review. See [reconciliation](docs/sandbox.md).
+Each TMS key gets its own budget of 30 calls per rolling minute, counted in PostgreSQL so every worker shares it. A read is tried at most three times, with random jitter, inside a two-second retry window, and each try times out after three seconds. A Retry-After from the TMS can pause the whole tenant for longer than one turn is allowed to take; then the lookup returns 503. An action that can't be verified goes to review. The details are in [docs/sandbox.md](docs/sandbox.md).
 
-A successful evaluator lookup stores only encrypted credentials with a 24-hour
-lifetime renewed by a new valid lookup. Expired entries are rejected immediately
-and removed by maintenance. Owner credentials come from environment configuration.
-Use the same vault key for the lifetime of the database. Changing it changes
-tenant identifiers and requires a migration plan.
+When an evaluator's lookup succeeds, the app stores its key encrypted, for 24 hours. Each new valid lookup renews that. Expired keys are refused straight away and cleaned up later. The owner's key comes from the environment. Use one vault key for the whole life of the database: changing it changes the tenant IDs and would need a migration plan.
 
-Local policy allows one reminder per case, an hour after the bot's last unanswered
-question, then desk handoff after another silent hour. Each question restarts the
-timer. A reminder drops any pending proposal, so a later YES cannot confirm it.
-STOP, closure, takeover or a write in progress cancels the timer.
-The desk counts unique contacted shipments. Verified actions include return,
-address correction, booking and prepaid link initiation. Booked rescue percentage
-counts only bookings divided by contacted AWBs. No delivery scans are inferred.
+The bot sends at most one reminder per case, an hour after its last unanswered question, and hands the case to the desk after another silent hour. Each new question restarts the timer. A reminder cancels any pending proposal, so a later YES can't confirm it. STOP, closing the case, a desk takeover or a write in progress cancels the timer.
+
+The desk counts each contacted shipment once. Verified actions are a return, an address correction, a booking and starting a prepaid link. The booked rescue percentage is bookings divided by contacted AWBs. The app has no delivery scans, so it never assumes a parcel was delivered.

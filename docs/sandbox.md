@@ -1,17 +1,10 @@
 # TMS v1.1 · contract and evidence
 
-On 21 December 2026 the app used the [official sandbox](https://d2fx6o52qv8n2b.cloudfront.net/)
-from a local process. The dedicated test tenant was created via
-`POST /v1/sandbox/tenants` with a name. Its returned key, shipment identifiers
-and raw customer data are excluded from this repo. The service returned 2,000
-seeded events. The v1.1 README says each tenant has its own ID prefixes and
-fresh attempt times. Do not send sample-file AWBs to the sandbox.
+On 21 December 2026 I ran the app locally against the [official sandbox](https://d2fx6o52qv8n2b.cloudfront.net/). I created a test tenant just for this with `POST /v1/sandbox/tenants` and a name. Its key, its shipment IDs and its raw customer data are not in this repo. The tenant came with 2,000 seeded events. The v1.1 README says each tenant gets its own ID prefixes and fresh attempt times, so don't send AWBs from the sample files to the sandbox.
 
 ## Documented contract
 
-The root page documents Bearer authorization, 30 requests/minute/key, 429 with
-Retry-After, transient 5xx failures and the Idempotency-Key header on writes.
-Kickoff explicitly describes server deduplication when that header is present.
+The sandbox's root page documents Bearer auth, a limit of 30 requests a minute per key, 429 responses with Retry-After, occasional 5xx failures and the Idempotency-Key header on writes. The kickoff call says the server deduplicates writes that carry that header.
 
 | Request | Use |
 | --- | --- |
@@ -20,9 +13,7 @@ Kickoff explicitly describes server deduplication when that header is present.
 | `GET /v1/shipments/{awb}` | Read current status, address, next attempt, payment state, opt-out and timeline. |
 | `GET /v1/pincodes/{pincode}` | Require a six-digit PIN without a leading zero and both valid and serviceable true. An unreachable check holds the case. |
 
-Use POST on the following suffixes of `/v1/shipments/{awb}`. Fields on the
-right describe evidence actually observed through shipment reads. They are
-stricter implementation checks than the short root documentation supplies.
+Writes are POSTs to these paths under `/v1/shipments/{awb}`. The right-hand column is what I actually saw when reading shipments back. The adapter checks for all of it, which is stricter than the short docs on the root page.
 
 | Suffix | Submitted fields | Evidence required by the adapter |
 | --- | --- | --- |
@@ -32,52 +23,23 @@ stricter implementation checks than the short root documentation supplies.
 | `rto` | reason describing the confirmed return | RTO_CONFIRMED status and one RTO_CONFIRMED event |
 | `opt-out` | empty object | opted_out true. The sandbox also recorded CUSTOMER_OPTED_OUT. |
 
-The allowed re-attempt window is today through three days ahead in India,
-excluding Sundays. Valid slots are morning, afternoon and evening. Address
-changes stay within the original city. The bot repeats the city before
-confirmation. Cross-city rerouting is outside the pilot.
+A re-attempt can be booked from today up to three days ahead (India time), but not on a Sunday. The slots are morning, afternoon and evening. An address change has to stay in the original city, and the bot says the city back before asking to confirm. Moving a parcel to another city is outside the pilot.
 
 ## Why the lost-response path is safe
 
-1. Lock the case and check explicit confirmation. Require an unchanged COD NDR
-   with only failed-delivery history, no scheduled attempt and no opt-out. If
-   we cannot establish that starting state, send nothing and queue for the desk.
-2. Commit the proposed fields, UUID and verifying phase in PostgreSQL. Then
-   send the write with that UUID as Idempotency-Key.
-3. Read the same AWB with the same credential after either a response or a
-   timeout. A match completes the turn. On a transient failure only, an
-   explicitly unchanged shipment permits one immediate retry with the same
-   key and payload, unless STOP or takeover intervened. Check again afterward.
-4. A mismatch, unreadable state or duplicate event means manual review.
-   A crash leaves a two-minute lease. The worker and operator rechecks only
-   read. They never replay a stale action. A read after a key expires fails closed.
+1. Lock the case and check that the customer confirmed it. The shipment must still be an unchanged COD NDR, with nothing but failed deliveries in its history, no attempt scheduled and no opt-out. If the app can't confirm that, it sends nothing and queues the case for the desk.
+2. Save the proposed fields, the UUID and the `verifying` phase in PostgreSQL, then send the write with that UUID as its Idempotency-Key.
+3. Read the same AWB with the same key, whether the write answered or timed out. If it matches, the turn is done. Only after a temporary failure, and only if the read shows the shipment is still unchanged, the app retries once straight away with the same key and payload, unless the customer sent STOP or the desk took over in the meantime. Then it reads again.
+4. A mismatch, an unreadable shipment or a duplicate event goes to manual review. If the app crashes, the case keeps a two-minute lease. The background worker and the desk's recheck only read; they never resend an old action. If the key has expired, the read fails and nothing is assumed.
 
-STOP is a separate path. Suppression commits locally first, scoped to the tenant
-and AWB, which is also the scope of the upstream opt-out endpoint. On 25 December
-every NDR created through `POST /v1/sandbox/ndr` had the same phone number, so the
-earlier per-phone scope made one STOP return 404 for every later fresh case on that
-key. Per-customer suppression needs an agreed customer identifier first. The desk can recheck failures without sending another
-message. A confirmed return or opt-out is distinct from a delivery.
+STOP works differently. The opt-out is saved locally first, for that tenant and AWB, which is also what the TMS opt-out endpoint covers. On 25 December every NDR created with `POST /v1/sandbox/ndr` had the same phone number, so the earlier per-phone opt-out made one STOP block every later case on that key with a 404. Opting a whole customer out would need an agreed customer ID first. The desk can recheck a failed opt-out without sending the customer another message. A confirmed return or opt-out is not a delivery.
 
-Remaining unknowns include upstream deduplication lifetime, consistency delay,
-cross-shipment opt-out scope and behaviour when multiple open NDRs share an AWB.
-A changing paginated feed is rescanned, with tenant/NDR uniqueness guarding
-duplicates. Neither a successful POST nor a locally stored UUID alone is proof.
+Still unknown: how long the TMS remembers an idempotency key, how long a write takes to show up in reads, whether an opt-out covers other shipments, and what happens when several open NDRs share an AWB. The feed changes while you page through it, so the app scans it again and relies on the tenant plus NDR uniqueness rule to skip duplicates. A successful POST is not proof of a change, and neither is a UUID saved locally.
 
 ## What was exercised
 
-- Read two consecutive 50-row pages and a single-AWB result. Observed distinct
-  valid-but-unserved and serviceable pincodes.
-- In an initial contract pass, held the four resolution writes pending schema
-  confirmation. Read-only rechecks later matched all four. STOP was silent.
-- On five fresh cases the two evaluator routes drove a re-attempt, corrected
-  address following an invalid PIN, prepaid link, RTO and STOP. An independent
-  shipment read found one corresponding event per case. The app was recreated
-  between proposal and confirmation with the same database and vault key.
-- On another Tamil case, proposed morning through eval and changed to evening
-  in the private browser route. A pre-confirmation read showed no booking. After
-  confirmation the sandbox showed one evening booking and ops showed the case.
-  Checked the unauthenticated 401 and authenticated desk view.
-- Lost-response injection, throttling, malformed read-back and conflicting IDs
-  belong in [local HTTP tests](../tests/test_sandbox.py). No deliberate failure
-  was injected into the public sandbox. No public deployment has been tested.
+- Read two 50-row pages in a row and a single-AWB lookup. Saw pincodes that were valid but not served, and pincodes that were served.
+- In the first pass over the contract, the four kinds of write went to the desk until I'd confirmed their format. Reading the shipments again later showed all four matched. STOP got no reply at that point (the one-line acknowledgement came on 26 December).
+- On five fresh cases, the two evaluator routes drove a re-attempt, an address fix after an invalid PIN, a prepaid link, a return and a STOP. A separate read of each shipment found exactly one matching event per case. Between the proposal and the YES, I restarted the app with the same database and vault key.
+- On another case, in Tamil, I proposed morning through the evaluator route and changed it to evening in the browser chat. A read before the YES showed no booking. After the YES, the sandbox showed one evening booking and the desk showed the case. I also checked the desk returns 401 without the login and works with it.
+- Lost responses, throttling, bad read-backs and conflicting IDs are tested in [local HTTP tests](../tests/test_sandbox.py). I didn't inject failures into the public sandbox. The deployed site was checked later; see the [README live checks](../README.md#live-checks-on-25-december-2026).

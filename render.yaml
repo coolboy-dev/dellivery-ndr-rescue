@@ -34,4 +34,15 @@ services:
         value: gemini-3.1-flash-lite
       - key: GEMINI_API_KEY
         sync: false
+      # Optional phone call (bonus). Leave all five unset to turn it off.
+      - key: TWILIO_ACCOUNT_SID
+        sync: false
+      - key: TWILIO_AUTH_TOKEN
+        sync: false
+      - key: TWILIO_FROM
+        sync: false
+      - key: VOICE_TEST_TO
+        sync: false
+      - key: PUBLIC_URL
+        value: https://dellivery-ndr-rescue-h8g1.onrender.com
 

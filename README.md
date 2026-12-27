@@ -157,6 +157,7 @@ shared database. The deployed server uses process environment variables. Only th
 | OPS_TENANT | Local fake only, alpha or beta. In sandbox mode the owner key determines scope. |
 | POLL_LOCAL_TENANT | Optional alpha or beta. Poll a page every five seconds when the app is active. Without this flag, evaluator lookup polls on demand. |
 | GEMINI_API_KEY, GEMINI_MODEL | Optional Gemini API key and model ID. The default is gemini-3.1-flash-lite. Gemini takes precedence when its key is present. |
+| TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, TWILIO_FROM, VOICE_TEST_TO, PUBLIC_URL | Optional phone call (bonus). All five set: the desk gets a **Call customer** button. Unset: no call routes exist. |
 | NDR_MODEL, OPENAI_API_KEY | Optional model with Chat Completions JSON Schema support. Both are required for outbound calls. Leave unset for deterministic local mode. |
 
 ### Test Gemini from your laptop
@@ -245,6 +246,16 @@ page (about 2,000 contacted within a few minutes).
 new test shipment, so other brands' tone and language rules are verified in
 [tests/test_brands.py](tests/test_brands.py), not live.
 
+## Phone call (bonus)
+
+On the desk, **Call customer** phones a case that is waiting for a reply or was handed over for no reply ([rescue/voice.py](rescue/voice.py)). The call reads the question in the case language and offers the same choices as the chat buttons as a keypad menu: "Press 1 for Tue 29 Dec morning", then "Press 1 for Yes". A key press is sent to the agent as the matching chat text, so the explicit YES, brand rules, preflight and TMS read-back all apply. 0 is STOP.
+
+Limits, stated plainly:
+- It runs on a Twilio free trial, which only rings one verified phone (`VOICE_TEST_TO`). Sandbox shipments have no real phone numbers. A judge cannot receive the call; production would dial the customer's number from the TMS.
+- Only the desk can place a call (login required). Twilio's webhook is checked with its `X-Twilio-Signature`.
+- Twilio plays its own trial notice before our message.
+- Address fixes are not offered by phone; they need typed text.
+
 ## Feature status
 
 | Feature | Status |
@@ -262,6 +273,7 @@ new test shipment, so other brands' tone and language rules are verified in
 | NDR feed polling (pagination, checkpoint) | Live on Render (`POLL_ENABLED=true`) for the desk tenant |
 | G1 Eval harness: 300/300 outcomes and ₹ cost per rescued shipment | Built ([results](docs/evaluation.md#cost-per-rescued-shipment)) |
 | G2 Per-brand tone, allowed actions and languages ([brands.json](rescue/brands.json)) | Live for Wakefit; other brands tested offline ([tests/test_brands.py](tests/test_brands.py)) |
+| Bonus: phone call to a customer who has not replied (Twilio, keypad) | Built and tested offline ([tests/test_voice.py](tests/test_voice.py)); live call not yet checked |
 | SMS or WhatsApp, delivery confirmation, payment collection, webhooks | Not built ([why](ARCHITECTURE.md#known-limits)) |
 
 ## AI usage log
